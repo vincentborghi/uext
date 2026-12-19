@@ -159,3 +159,93 @@ body.standalone-window .app-container {
   border-top: 2px solid var(--primary-color) !important;
   background-color: #eff6ff;
 }
+
+/* FIP Station Selector Pills */
+.fip-station-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.fip-station-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 8px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #334155;
+  background-color: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fip-station-btn:hover {
+  background-color: #eef2ff;
+  border-color: #818cf8;
+  color: #312e81;
+}
+
+.fip-station-btn.active {
+  background-color: var(--primary-color);
+  border-color: var(--primary-color);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.28);
+}
+
+.fip-station-btn.previewing {
+  background-color: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.fip-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: transparent;
+  flex-shrink: 0;
+}
+
+.fip-station-btn.active.is-playing .fip-live-dot {
+  background-color: #4ade80;
+  box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.35);
+  animation: fip-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes fip-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* FIP Synced Lyrics Viewer */
+.fip-lyrics-box {
+  max-height: 280px;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+  line-height: 1.55;
+  background-color: #f8fafc;
+}
+
+.fip-lyric-line {
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: #475569;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.fip-lyric-line.active {
+  background-color: #e0e7ff;
+  color: #312e81;
+  font-weight: 700;
+}
+
+.fip-lyric-line.past {
+  color: #94a3b8;
+}

@@ -45,6 +45,15 @@ const FIP_STATIONS = {
     pullId: 65,
     tag: 'fip-jazz',
     webUrl: 'https://www.radiofrance.fr/fip/radio-jazz'
+  },
+  fip_monde: {
+    id: 'fip_monde',
+    name: 'FIP Monde',
+    stationId: 69,
+    streamUrl: 'https://icecast.radiofrance.fr/fipworld-midfi.mp3',
+    pullId: 69,
+    tag: 'fip-monde',
+    webUrl: 'https://www.radiofrance.fr/fip/radio-monde'
   }
 };
 
@@ -55,10 +64,30 @@ function getActiveStation() {
 }
 
 let currentFipTrack = null;
+let fipAntiRapEnabled = false;
+let fipAutoCheckTimer = null;
+let fipIsSwitching = false;
+let fipLastSkippedTrack = null;
+let fipLastSkippedFromStation = null;
+let fipCheckSequence = 0;
+let fipPreviewInterval = null;
+let fipPreviewStationKey = null;
+let fipPreviewRemainingSec = 0;
+let fipPreviewWasPlaying = false;
+let fipLyricsSyncInterval = null;
+let fipLyricsParsedLines = [];
+let fipLyricsTrackStartTs = 0;
+let fipLyricsOffsetSec = 0;
+let fipLyricsAutoScroll = true;
+let fipLyricsActiveIndex = -1;
+let fipLyricsCurrentTrackKey = "";
+const FIP_PREVIEW_SECONDS = 10;
+const FIP_RAP_CACHE_LIMIT = 500;
 let activeTabInfo = null;
 let currentLibrary = [];
 let detectedEvents = [];
 let trackModalInstance = null;
+let parametersModalInstance = null;
 
 async function getTargetTab() {
   const isStandalone = window.location.search.includes('mode=window') ||
@@ -170,10 +199,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupLibraryModule();
   setupEventsModule();
   setupBnfModule();
+  setupParametersModule();
 
   if (window.bootstrap && window.bootstrap.Modal) {
     const modalEl = document.getElementById('trackModal');
     trackModalInstance = new bootstrap.Modal(modalEl);
+    const paramsModalEl = document.getElementById('parametersModal');
+    if (paramsModalEl) {
+      parametersModalInstance = new bootstrap.Modal(paramsModalEl);
+    }
   }
 
   await loadActiveTabInfo();
@@ -391,21 +425,142 @@ function renderStarDisplay(rating) {
 }
 
 // 1. FIP LIVE MODULE
+function updateFipStationButtonsUI() {
+  const buttons = document.querySelectorAll("#fip-station-selector .fip-station-btn");
+  const audioEl = document.getElementById("fip-audio-element");
+  const isPlaying = Boolean(audioEl && !audioEl.paused);
+
+  buttons.forEach((btn) => {
+    const key = btn.getAttribute("data-station");
+    btn.classList.toggle("active", key === currentStationKey);
+    btn.classList.toggle("is-playing", key === currentStationKey && isPlaying && !fipPreviewStationKey);
+    btn.classList.toggle("previewing", key === fipPreviewStationKey);
+  });
+}
+
+function updateFipPreviewButtonsUI() {
+  const container = document.getElementById("fip-antirap-preview-btns");
+  if (!container) return;
+  const btns = container.querySelectorAll("[data-preview-station]");
+  btns.forEach((btn) => {
+    const key = btn.getAttribute("data-preview-station");
+    const st = FIP_STATIONS[key];
+    const shortName = st ? st.name : key;
+    if (key === fipPreviewStationKey) {
+      btn.className = "btn btn-sm btn-warning py-0 px-2 fw-semibold";
+      btn.textContent = `Stop preview (${fipPreviewRemainingSec}s)`;
+    } else {
+      btn.className = "btn btn-sm btn-outline-dark py-0 px-2";
+      btn.textContent = `Check ${shortName} (${FIP_PREVIEW_SECONDS}s)`;
+    }
+  });
+}
+
+function stopFipPreview(restoreAudio = true) {
+  if (fipPreviewInterval) {
+    clearInterval(fipPreviewInterval);
+    fipPreviewInterval = null;
+  }
+  const hadPreview = Boolean(fipPreviewStationKey);
+  const wasPlaying = fipPreviewWasPlaying;
+  fipPreviewStationKey = null;
+  fipPreviewRemainingSec = 0;
+  fipPreviewWasPlaying = false;
+
+  if (hadPreview && restoreAudio) {
+    const audioEl = document.getElementById("fip-audio-element");
+    const playBtn = document.getElementById("fip-play-btn");
+    const station = getActiveStation();
+    if (audioEl) {
+      if (wasPlaying) {
+        audioEl.src = station.streamUrl;
+        audioEl.play().catch((err) => console.warn("Audio restore play error:", err));
+        if (playBtn) {
+          playBtn.textContent = "Stop";
+          playBtn.classList.replace("btn-outline-primary", "btn-danger");
+        }
+      } else {
+        audioEl.pause();
+        audioEl.src = "";
+        if (playBtn) {
+          playBtn.textContent = "Play";
+          playBtn.classList.replace("btn-danger", "btn-outline-primary");
+        }
+      }
+    }
+  }
+  updateFipPreviewButtonsUI();
+  updateFipStationButtonsUI();
+}
+
+function toggleFipPreview(stationKey) {
+  const targetStation = FIP_STATIONS[stationKey];
+  if (!targetStation) return;
+
+  if (fipPreviewStationKey === stationKey) {
+    stopFipPreview(true);
+    return;
+  }
+
+  const audioEl = document.getElementById("fip-audio-element");
+  const playBtn = document.getElementById("fip-play-btn");
+  if (!audioEl) return;
+
+  const preserveWasPlaying = fipPreviewStationKey ? fipPreviewWasPlaying : !audioEl.paused;
+  stopFipPreview(false);
+
+  fipPreviewStationKey = stationKey;
+  fipPreviewRemainingSec = FIP_PREVIEW_SECONDS;
+  fipPreviewWasPlaying = preserveWasPlaying;
+
+  audioEl.src = targetStation.streamUrl;
+  audioEl.play().catch((err) => console.warn("Audio preview play error:", err));
+  if (playBtn) {
+    playBtn.textContent = "Stop";
+    playBtn.classList.replace("btn-outline-primary", "btn-danger");
+  }
+
+  updateFipPreviewButtonsUI();
+  updateFipStationButtonsUI();
+
+  fipPreviewInterval = setInterval(() => {
+    fipPreviewRemainingSec -= 1;
+    if (fipPreviewRemainingSec <= 0) {
+      stopFipPreview(true);
+    } else {
+      updateFipPreviewButtonsUI();
+    }
+  }, 1000);
+}
+
 async function setupFipModule() {
-  const stationSelect = document.getElementById("fip-station-select");
+  const stationButtons = document.querySelectorAll("#fip-station-selector .fip-station-btn");
   const refreshBtn = document.getElementById("fip-refresh-btn");
   const saveBtn = document.getElementById("fip-save-library-btn");
   const playBtn = document.getElementById("fip-play-btn");
   const audioEl = document.getElementById("fip-audio-element");
+  const antiRapToggle = document.getElementById("fip-antirap-toggle");
+  const antiRapDismissBtn = document.getElementById("fip-antirap-dismiss-btn");
+  const antiRapWhitelistBtn = document.getElementById("fip-antirap-whitelist-btn");
+  const antiRapParamsBtn = document.getElementById("fip-antirap-params-btn");
 
-  // Load saved station preference
-  const savedStationRes = await chrome.storage.local.get({ selectedFipStation: "fip" });
-  if (savedStationRes.selectedFipStation && FIP_STATIONS[savedStationRes.selectedFipStation]) {
-    currentStationKey = savedStationRes.selectedFipStation;
-    if (stationSelect) {
-      stationSelect.value = currentStationKey;
-    }
+  // Load saved station and anti-rap preferences
+  const savedFipRes = await chrome.storage.local.get({
+    selectedFipStation: "fip",
+    fipAntiRapEnabled: false,
+    fipLyricsOffsetSec: 0,
+    fipLyricsAutoScroll: true
+  });
+  if (savedFipRes.selectedFipStation && FIP_STATIONS[savedFipRes.selectedFipStation]) {
+    currentStationKey = savedFipRes.selectedFipStation;
   }
+  fipAntiRapEnabled = Boolean(savedFipRes.fipAntiRapEnabled);
+  fipLyricsOffsetSec = Number(savedFipRes.fipLyricsOffsetSec) || 0;
+  fipLyricsAutoScroll = savedFipRes.fipLyricsAutoScroll !== false;
+  if (antiRapToggle) {
+    antiRapToggle.checked = fipAntiRapEnabled;
+  }
+  setupFipLyricsControls();
 
   const websiteLink = document.getElementById("fip-link-website");
   const updateWebsiteLink = (st) => {
@@ -414,15 +569,80 @@ async function setupFipModule() {
     }
   };
   updateWebsiteLink(getActiveStation());
+  updateFipStationButtonsUI();
 
-  if (stationSelect) {
-    stationSelect.addEventListener("change", async (e) => {
-      currentStationKey = e.target.value;
+  if (antiRapToggle) {
+    antiRapToggle.addEventListener("change", async (e) => {
+      fipAntiRapEnabled = e.target.checked;
+      await chrome.storage.local.set({ fipAntiRapEnabled });
+      if (fipAntiRapEnabled) {
+        await refreshFipLive();
+      } else {
+        stopFipPreview(true);
+        hideFipAntiRapAlert();
+      }
+    });
+  }
+
+  if (antiRapDismissBtn) {
+    antiRapDismissBtn.addEventListener("click", () => {
+      stopFipPreview(true);
+      hideFipAntiRapAlert();
+    });
+  }
+
+  if (antiRapParamsBtn) {
+    antiRapParamsBtn.addEventListener("click", openParametersModal);
+  }
+
+  if (antiRapWhitelistBtn) {
+    antiRapWhitelistBtn.addEventListener("click", async () => {
+      if (!fipLastSkippedTrack) return;
+      const shouldPlay = Boolean(fipPreviewStationKey ? fipPreviewWasPlaying : (audioEl && !audioEl.paused));
+      stopFipPreview(false);
+
+      const cacheKey = getFipTrackCacheKey(fipLastSkippedTrack.artist, fipLastSkippedTrack.title);
+      await saveFipRapCacheEntry(cacheKey, {
+        isRap: false,
+        genre: "Not rap (manual)",
+        userOverride: true,
+        ts: Date.now()
+      });
+      const revertStationKey = fipLastSkippedFromStation;
+      const label = formatFipTrackLabel(fipLastSkippedTrack);
+      fipLastSkippedTrack = null;
+      fipLastSkippedFromStation = null;
+
+      if (revertStationKey && FIP_STATIONS[revertStationKey]) {
+        await switchFipStation(revertStationKey, shouldPlay);
+        await refreshFipLive();
+      }
+      showFipAntiRapAlert(
+        "alert-success",
+        "OK",
+        `Whitelisted "${label}" as non-rap.`,
+        false,
+        false,
+        []
+      );
+    });
+  }
+
+  stationButtons.forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const selectedKey = btn.getAttribute("data-station");
+      if (!selectedKey || !FIP_STATIONS[selectedKey]) return;
+      const shouldPlay = Boolean(fipPreviewStationKey ? fipPreviewWasPlaying : (audioEl && !audioEl.paused));
+      stopFipPreview(false);
+
+      currentStationKey = selectedKey;
       await chrome.storage.local.set({ selectedFipStation: currentStationKey });
       const station = getActiveStation();
       updateWebsiteLink(station);
+      clearFipAutoCheckTimer();
+      hideFipAntiRapAlert();
 
-      if (audioEl && !audioEl.paused) {
+      if (audioEl && shouldPlay) {
         audioEl.src = station.streamUrl;
         audioEl.play().catch((err) => console.warn("Audio stream play error:", err));
         if (playBtn) {
@@ -433,10 +653,10 @@ async function setupFipModule() {
         playBtn.textContent = "Play";
         playBtn.classList.replace("btn-danger", "btn-outline-primary");
       }
-
+      updateFipStationButtonsUI();
       await refreshFipLive();
     });
-  }
+  });
 
   if (refreshBtn) {
     refreshBtn.addEventListener("click", refreshFipLive);
@@ -445,18 +665,34 @@ async function setupFipModule() {
   if (playBtn && audioEl) {
     playBtn.textContent = "Play";
 
-    playBtn.addEventListener("click", () => {
+    playBtn.addEventListener("click", async () => {
+      if (fipPreviewStationKey) {
+        stopFipPreview(false);
+        audioEl.pause();
+        audioEl.src = "";
+        playBtn.textContent = "Play";
+        playBtn.classList.replace("btn-danger", "btn-outline-primary");
+        updateFipStationButtonsUI();
+        return;
+      }
+
       const station = getActiveStation();
       if (audioEl.paused) {
         audioEl.src = station.streamUrl;
         audioEl.play().catch((err) => console.warn("Audio stream play error:", err));
         playBtn.textContent = "Stop";
         playBtn.classList.replace("btn-outline-primary", "btn-danger");
+        updateFipStationButtonsUI();
+        if (fipAntiRapEnabled) {
+          await refreshFipLive();
+        }
       } else {
         audioEl.pause();
         audioEl.src = "";
         playBtn.textContent = "Play";
         playBtn.classList.replace("btn-danger", "btn-outline-primary");
+        clearFipAutoCheckTimer();
+        updateFipStationButtonsUI();
       }
     });
   }
@@ -507,6 +743,754 @@ async function setupFipModule() {
   }
 }
 
+function clearFipAutoCheckTimer() {
+  if (fipAutoCheckTimer) {
+    clearTimeout(fipAutoCheckTimer);
+    fipAutoCheckTimer = null;
+  }
+}
+
+function isFipAntiRapMonitoredStation(stationKey) {
+  return stationKey === "fip" || stationKey === "fip_nouveautes";
+}
+
+function getFipTrackCacheKey(artist, title) {
+  return `${(artist || "").trim().toLowerCase()}::${(title || "").trim().toLowerCase()}`;
+}
+
+function formatFipTrackLabel(track) {
+  if (!track) return "Unknown Track";
+  const parts = [track.artist, track.title].filter(Boolean);
+  return parts.length > 0 ? parts.join(" - ") : "Unknown Track";
+}
+
+function setFipGenreBadge(text, extraClass = "bg-light text-secondary border", tooltip = "") {
+  const badge = document.getElementById("fip-genre-badge");
+  if (!badge) return;
+  if (!text) {
+    badge.className = "badge bg-light text-secondary border fw-normal d-none";
+    badge.textContent = "";
+    badge.title = "";
+    return;
+  }
+  badge.className = `badge fw-normal ${extraClass}`;
+  badge.textContent = text;
+  badge.title = tooltip;
+}
+
+function showFipAntiRapAlert(alertClass, emoji, message, showWhitelistBtn = false, showParamsBtn = false, previewStationKeys = []) {
+  const alertEl = document.getElementById("fip-antirap-alert");
+  const emojiEl = document.getElementById("fip-antirap-emoji");
+  const msgEl = document.getElementById("fip-antirap-message");
+  const whitelistBtn = document.getElementById("fip-antirap-whitelist-btn");
+  const paramsBtn = document.getElementById("fip-antirap-params-btn");
+  const previewContainer = document.getElementById("fip-antirap-preview-btns");
+  if (!alertEl || !emojiEl || !msgEl) return;
+
+  alertEl.className = `alert ${alertClass} py-2 px-2 mb-3 small`;
+  emojiEl.textContent = emoji;
+  msgEl.textContent = message;
+  if (whitelistBtn) {
+    whitelistBtn.classList.toggle("d-none", !showWhitelistBtn);
+  }
+  if (paramsBtn) {
+    paramsBtn.classList.toggle("d-none", !showParamsBtn);
+  }
+  if (previewContainer) {
+    previewContainer.innerHTML = "";
+    previewStationKeys.forEach((key) => {
+      const st = FIP_STATIONS[key];
+      if (!st) return;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.setAttribute("data-preview-station", key);
+      btn.style.fontSize = "0.72rem";
+      btn.className = "btn btn-sm btn-outline-dark py-0 px-2";
+      btn.textContent = `Check ${st.name} (${FIP_PREVIEW_SECONDS}s)`;
+      btn.title = `Listen temporarily to ${st.name} for ${FIP_PREVIEW_SECONDS} seconds to verify`;
+      btn.addEventListener("click", () => toggleFipPreview(key));
+      previewContainer.appendChild(btn);
+    });
+    updateFipPreviewButtonsUI();
+  }
+}
+
+function hideFipAntiRapAlert() {
+  const alertEl = document.getElementById("fip-antirap-alert");
+  if (alertEl) {
+    alertEl.classList.add("d-none");
+  }
+}
+
+async function saveFipRapCacheEntry(cacheKey, entry) {
+  if (!cacheKey || cacheKey === "::") return;
+  const res = await chrome.storage.local.get({ fipRapCache: {} });
+  const cache = res.fipRapCache || {};
+  cache[cacheKey] = entry;
+
+  const keys = Object.keys(cache);
+  if (keys.length > FIP_RAP_CACHE_LIMIT) {
+    keys.sort((a, b) => (cache[a].ts || 0) - (cache[b].ts || 0));
+    const toDelete = keys.slice(0, keys.length - FIP_RAP_CACHE_LIMIT);
+    for (const k of toDelete) {
+      delete cache[k];
+    }
+  }
+  await chrome.storage.local.set({ fipRapCache: cache });
+}
+
+async function switchFipStation(targetKey, autoPlay = true) {
+  const targetStation = FIP_STATIONS[targetKey];
+  if (!targetStation) return;
+
+  currentStationKey = targetKey;
+  await chrome.storage.local.set({ selectedFipStation: currentStationKey });
+
+  const websiteLink = document.getElementById("fip-link-website");
+  if (websiteLink) {
+    websiteLink.href = targetStation.webUrl || "https://www.radiofrance.fr/fip";
+  }
+
+  const audioEl = document.getElementById("fip-audio-element");
+  const playBtn = document.getElementById("fip-play-btn");
+  if (audioEl && autoPlay) {
+    audioEl.src = targetStation.streamUrl;
+    audioEl.play().catch((err) => console.warn("Audio stream play error:", err));
+    if (playBtn) {
+      playBtn.textContent = "Stop";
+      playBtn.classList.replace("btn-outline-primary", "btn-danger");
+    }
+  }
+  updateFipStationButtonsUI();
+}
+
+function scheduleNextFipCheck(trackEndTs) {
+  clearFipAutoCheckTimer();
+  const audioEl = document.getElementById("fip-audio-element");
+  if (!audioEl || audioEl.paused) {
+    return;
+  }
+
+  const nowTs = Math.floor(Date.now() / 1000);
+  let delaySeconds = 25;
+  if (trackEndTs && trackEndTs > nowTs) {
+    delaySeconds = Math.max(8, Math.min(180, (trackEndTs - nowTs) + 5));
+  }
+
+  fipAutoCheckTimer = setTimeout(() => {
+    refreshFipLive();
+  }, delaySeconds * 1000);
+}
+
+async function callGeminiQuickJson(apiKey, modelName, promptText, timeoutMs = 8000) {
+  const cleanModel = modelName.replace(/^models\//, "");
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${apiKey}`;
+
+  const generationConfig = {
+    responseMimeType: "application/json",
+    temperature: 0,
+    maxOutputTokens: 64
+  };
+  // Disable thinking tokens on Gemini 2.5 Flash so trivial genre classification stays fast
+  if (cleanModel.includes("2.5") && cleanModel.includes("flash")) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const startTime = performance.now();
+
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: promptText }] }],
+        generationConfig
+      })
+    });
+    const elapsed = Math.round(performance.now() - startTime);
+    if (!response.ok) {
+      console.warn(`[FIP Anti-Rap] ${cleanModel} HTTP ${response.status} in ${elapsed}ms`);
+      return null;
+    }
+    const json = await response.json();
+    const textContent = json.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (textContent) {
+      console.log(`[FIP Anti-Rap] ${cleanModel} OK in ${elapsed}ms`);
+      return { text: textContent.trim(), elapsedMs: elapsed, model: cleanModel };
+    }
+    return null;
+  } catch (err) {
+    console.warn(`[FIP Anti-Rap] ${cleanModel} failed:`, err.name === "AbortError" ? `timeout (${timeoutMs}ms)` : err);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isChansonGenre(verdict, stationKey) {
+  if (!verdict) return false;
+  if (verdict.isChanson === true) return true;
+  const g = (verdict.genre || "").toLowerCase();
+  if (/chanson|vari[eé]t[eé]|french pop|nova chanson|singer-songwriter/.test(g)) return true;
+  if (stationKey === "fip_sacre_francais" && !verdict.isRap) return true;
+  return false;
+}
+
+function updateFipLyricsButtonVisibility(show) {
+  const btn = document.getElementById("fip-lyrics-btn");
+  if (btn) {
+    btn.classList.toggle("d-none", !show);
+  }
+}
+
+function updateFipLyricsOffsetLabel() {
+  const label = document.getElementById("fip-lyrics-offset-label");
+  if (label) {
+    const sign = fipLyricsOffsetSec > 0 ? "+" : "";
+    label.textContent = `${sign}${fipLyricsOffsetSec}s`;
+  }
+}
+
+function stopFipLyricsSync() {
+  if (fipLyricsSyncInterval) {
+    clearInterval(fipLyricsSyncInterval);
+    fipLyricsSyncInterval = null;
+  }
+}
+
+function closeFipLyricsCard() {
+  stopFipLyricsSync();
+  const card = document.getElementById("fip-lyrics-card");
+  if (card) card.classList.add("d-none");
+}
+
+function setupFipLyricsControls() {
+  const lyricsBtn = document.getElementById("fip-lyrics-btn");
+  const closeBtn = document.getElementById("fip-lyrics-close-btn");
+  const autoScrollToggle = document.getElementById("fip-lyrics-autoscroll-toggle");
+  const minusBtn = document.getElementById("fip-lyrics-offset-minus");
+  const plusBtn = document.getElementById("fip-lyrics-offset-plus");
+
+  if (autoScrollToggle) {
+    autoScrollToggle.checked = fipLyricsAutoScroll;
+    autoScrollToggle.addEventListener("change", (e) => {
+      fipLyricsAutoScroll = e.target.checked;
+      chrome.storage.local.set({ fipLyricsAutoScroll });
+    });
+  }
+  updateFipLyricsOffsetLabel();
+
+  if (minusBtn) {
+    minusBtn.addEventListener("click", () => {
+      fipLyricsOffsetSec = Math.max(-30, fipLyricsOffsetSec - 1);
+      updateFipLyricsOffsetLabel();
+      chrome.storage.local.set({ fipLyricsOffsetSec });
+      updateFipLyricsHighlight();
+    });
+  }
+  if (plusBtn) {
+    plusBtn.addEventListener("click", () => {
+      fipLyricsOffsetSec = Math.min(30, fipLyricsOffsetSec + 1);
+      updateFipLyricsOffsetLabel();
+      chrome.storage.local.set({ fipLyricsOffsetSec });
+      updateFipLyricsHighlight();
+    });
+  }
+  if (closeBtn) {
+    closeBtn.addEventListener("click", closeFipLyricsCard);
+  }
+  if (lyricsBtn) {
+    lyricsBtn.addEventListener("click", () => {
+      if (currentFipTrack) {
+        openFipLyricsForTrack(currentFipTrack);
+      }
+    });
+  }
+}
+
+function parseLrcLyrics(lrcText) {
+  if (!lrcText) return [];
+  const lines = [];
+  const lineRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\](.*)/;
+  for (const rawLine of lrcText.split(/\r?\n/)) {
+    const match = rawLine.match(lineRegex);
+    if (!match) continue;
+    const mins = parseInt(match[1], 10) || 0;
+    const secs = parseInt(match[2], 10) || 0;
+    const fracStr = match[3] || "0";
+    const frac = parseInt(fracStr, 10) / Math.pow(10, fracStr.length);
+    const text = (match[4] || "").trim();
+    lines.push({
+      timeSec: mins * 60 + secs + frac,
+      text: text || "\u266a"
+    });
+  }
+  lines.sort((a, b) => a.timeSec - b.timeSec);
+  return lines;
+}
+
+async function fetchLyricsFromLrclib(artist, title) {
+  const cleanArtist = (artist || "").trim();
+  const cleanTitle = (title || "").trim();
+  if (!cleanArtist && !cleanTitle) return null;
+
+  // 1. Exact lookup first
+  try {
+    const params = new URLSearchParams({
+      artist_name: cleanArtist,
+      track_name: cleanTitle
+    });
+    const resp = await fetch(`https://lrclib.net/api/get?${params.toString()}`);
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data && (data.syncedLyrics || data.plainLyrics)) {
+        return data;
+      }
+    }
+  } catch (err) {
+    console.warn("[FIP Lyrics] LRCLIB exact lookup error:", err);
+  }
+
+  // 2. Fallback search
+  try {
+    const q = new URLSearchParams({ q: `${cleanArtist} ${cleanTitle}`.trim() });
+    const resp = await fetch(`https://lrclib.net/api/search?${q.toString()}`);
+    if (resp.ok) {
+      const results = await resp.json();
+      if (Array.isArray(results) && results.length > 0) {
+        const bestSynced = results.find((r) => r && r.syncedLyrics);
+        if (bestSynced) return bestSynced;
+        const bestPlain = results.find((r) => r && r.plainLyrics);
+        if (bestPlain) return bestPlain;
+      }
+    }
+  } catch (err) {
+    console.warn("[FIP Lyrics] LRCLIB search error:", err);
+  }
+  return null;
+}
+
+function updateFipLyricsHighlight() {
+  if (!fipLyricsParsedLines.length || !fipLyricsTrackStartTs) return;
+  const elapsedSec = (Date.now() / 1000) - fipLyricsTrackStartTs + fipLyricsOffsetSec;
+
+  let activeIdx = -1;
+  for (let i = 0; i < fipLyricsParsedLines.length; i++) {
+    if (fipLyricsParsedLines[i].timeSec <= elapsedSec) {
+      activeIdx = i;
+    } else {
+      break;
+    }
+  }
+  if (activeIdx === fipLyricsActiveIndex) return;
+  fipLyricsActiveIndex = activeIdx;
+
+  const bodyEl = document.getElementById("fip-lyrics-body");
+  if (!bodyEl) return;
+  const lineEls = bodyEl.querySelectorAll(".fip-lyric-line");
+  lineEls.forEach((el, idx) => {
+    el.classList.toggle("active", idx === activeIdx);
+    el.classList.toggle("past", activeIdx >= 0 && idx < activeIdx);
+  });
+
+  if (fipLyricsAutoScroll && activeIdx >= 0 && lineEls[activeIdx]) {
+    lineEls[activeIdx].scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+}
+
+async function openFipLyricsForTrack(track) {
+  const card = document.getElementById("fip-lyrics-card");
+  const bodyEl = document.getElementById("fip-lyrics-body");
+  const modeBadge = document.getElementById("fip-lyrics-mode-badge");
+  const syncControls = document.getElementById("fip-lyrics-sync-controls");
+  const autoScrollWrap = document.getElementById("fip-lyrics-autoscroll-wrap");
+  if (!card || !bodyEl) return;
+
+  stopFipLyricsSync();
+  fipLyricsParsedLines = [];
+  fipLyricsActiveIndex = -1;
+  fipLyricsTrackStartTs = Number(track.start) || 0;
+  fipLyricsCurrentTrackKey = getFipTrackCacheKey(track.artist, track.title);
+
+  card.classList.remove("d-none");
+  if (modeBadge) modeBadge.textContent = "Loading...";
+  if (syncControls) syncControls.classList.add("d-none");
+  if (autoScrollWrap) autoScrollWrap.classList.add("d-none");
+  bodyEl.innerHTML = `<div class="text-center text-muted py-3"><div class="spinner-border spinner-border-sm me-2"></div>Fetching lyrics from LRCLIB (0 tokens)...</div>`;
+
+  const data = await fetchLyricsFromLrclib(track.artist, track.title);
+  if (fipLyricsCurrentTrackKey !== getFipTrackCacheKey(track.artist, track.title)) {
+    return;
+  }
+
+  if (!data) {
+    if (modeBadge) modeBadge.textContent = "Not found";
+    const searchQuery = encodeURIComponent(`${track.artist || ""} ${track.title || ""} paroles lyrics`.trim());
+    bodyEl.innerHTML = `<div class="text-center text-muted py-3">Lyrics not found on LRCLIB for this track.<div class="mt-2"><a href="https://www.google.com/search?q=${searchQuery}" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-2">Search lyrics on Google</a></div></div>`;
+    return;
+  }
+
+  const parsed = data.syncedLyrics ? parseLrcLyrics(data.syncedLyrics) : [];
+  bodyEl.innerHTML = "";
+
+  if (parsed.length > 0 && fipLyricsTrackStartTs > 0) {
+    fipLyricsParsedLines = parsed;
+    if (modeBadge) modeBadge.textContent = "Synced (LRC, 0 tokens)";
+    if (syncControls) syncControls.classList.remove("d-none");
+    if (autoScrollWrap) autoScrollWrap.classList.remove("d-none");
+
+    parsed.forEach((line) => {
+      const div = document.createElement("div");
+      div.className = "fip-lyric-line";
+      div.textContent = line.text;
+      bodyEl.appendChild(div);
+    });
+    updateFipLyricsHighlight();
+    fipLyricsSyncInterval = setInterval(updateFipLyricsHighlight, 300);
+  } else {
+    const plain = data.plainLyrics || parsed.map((l) => l.text).join("\n");
+    if (modeBadge) modeBadge.textContent = "Full text (no timestamps)";
+    plain.split(/\r?\n/).forEach((line) => {
+      const div = document.createElement("div");
+      div.className = "fip-lyric-line";
+      div.textContent = line || " ";
+      bodyEl.appendChild(div);
+    });
+  }
+}
+
+async function classifyFipTrackWithGemini(track) {
+  if (!track || (!track.title && !track.artist)) {
+    return { error: "empty_track" };
+  }
+  if (track.title === "Unknown Track" && track.artist === "Unknown Artist") {
+    return { error: "unknown_track" };
+  }
+
+  const cacheKey = getFipTrackCacheKey(track.artist, track.title);
+  const res = await chrome.storage.local.get({
+    fipRapCache: {},
+    geminiApiKey: "",
+    fipFastGeminiModel: "",
+    lastWorkingGeminiModel: ""
+  });
+  const cache = res.fipRapCache || {};
+  if (cache[cacheKey] && typeof cache[cacheKey].isRap === "boolean") {
+    return {
+      isRap: cache[cacheKey].isRap,
+      isChanson: Boolean(cache[cacheKey].isChanson),
+      genre: cache[cacheKey].genre || (cache[cacheKey].isRap ? "Rap/Hip-Hop" : "Non-rap"),
+      cached: true,
+      userOverride: Boolean(cache[cacheKey].userOverride)
+    };
+  }
+
+  const apiKey = (res.geminiApiKey || "").trim();
+  if (!apiKey) {
+    return { error: "no_key" };
+  }
+
+  const prompt = [
+    "Classify this music track.",
+    `Artist: ${track.artist || "Unknown"}`,
+    `Title: ${track.title || "Unknown"}`,
+    track.album ? `Album: ${track.album}` : "",
+    track.year ? `Year: ${track.year}` : "",
+    'Reply JSON only: {"isRap": true|false, "isChanson": true|false, "genre": "short genre"}.',
+    "isRap=true for rap, hip-hop, trap, drill, boom bap, French rap, cloud rap, grime.",
+    "isChanson=true for French chanson, variete francaise, or lyric-focused French songs."
+  ].filter(Boolean).join("\n");
+
+  let result = null;
+  const preferredModel = res.fipFastGeminiModel || res.lastWorkingGeminiModel || "";
+
+  if (preferredModel) {
+    result = await callGeminiQuickJson(apiKey, preferredModel, prompt, 8000);
+  }
+
+  if (!result) {
+    let candidateModels = await getAllAvailableGeminiModels(apiKey);
+    if (candidateModels.length === 0) {
+      candidateModels = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+    } else {
+      // Sort flash-lite models first for lowest latency
+      candidateModels.sort((a, b) => {
+        const aScore = a.includes("flash-lite") ? 0 : (a.includes("flash") ? 1 : 2);
+        const bScore = b.includes("flash-lite") ? 0 : (b.includes("flash") ? 1 : 2);
+        return aScore - bScore;
+      });
+    }
+    for (const model of candidateModels.slice(0, 4)) {
+      if (model === preferredModel) continue;
+      result = await callGeminiQuickJson(apiKey, model, prompt, 8000);
+      if (result) break;
+    }
+  }
+
+  if (!result) {
+    return { error: "api_error" };
+  }
+
+  if (result.model && result.model !== res.fipFastGeminiModel) {
+    chrome.storage.local.set({ fipFastGeminiModel: result.model });
+  }
+
+  try {
+    const cleaned = result.text.replace(/^```json\s*/i, "").replace(/```\s*$/, "").trim();
+    const parsed = JSON.parse(cleaned);
+    const entry = {
+      isRap: Boolean(parsed.isRap),
+      isChanson: Boolean(parsed.isChanson),
+      genre: (parsed.genre || (parsed.isRap ? "Rap/Hip-Hop" : "Non-rap")).toString().slice(0, 40),
+      ts: Date.now()
+    };
+    await saveFipRapCacheEntry(cacheKey, entry);
+    return { ...entry, cached: false, elapsedMs: result.elapsedMs, model: result.model };
+  } catch (parseErr) {
+    console.warn("Could not parse Gemini rap classification:", parseErr, result.text);
+    return { error: "parse_error" };
+  }
+}
+
+async function fetchStationLiveTrack(station) {
+  let title = "";
+  let artist = "";
+  let album = "";
+  let year = "";
+  let label = "";
+  let cover = "";
+  let start = 0;
+  let end = 0;
+
+  // 1. Try pullId first if available (provides rich metadata: album, year, label, start/end)
+  if (station.pullId) {
+    try {
+      const pullUrl = "https://api.radiofrance.fr/livemeta/pull/" + station.pullId + "?ts=" + Date.now();
+      const pullResp = await fetch(pullUrl);
+      if (pullResp.ok) {
+        const pullData = await pullResp.json();
+        const nowTs = Math.floor(Date.now() / 1000);
+        const steps = Object.values(pullData.steps || {});
+        const songs = steps.filter((s) => s && (s.embedType === "song" || s.title));
+        let songData = songs.find((s) => s.start <= nowTs && nowTs <= s.end);
+        if (!songData && songs.length > 0) {
+          songs.sort((a, b) => (b.start || 0) - (a.start || 0));
+          songData = songs[0];
+        }
+        if (songData) {
+          title = songData.title || songData.name || "";
+          artist = songData.authors || songData.performers || (songData.highlightedArtists && songData.highlightedArtists[0]) || songData.artist || "";
+          album = songData.titreAlbum || songData.album?.title || songData.album || "";
+          year = songData.anneeEditionMusique || songData.releaseYear || songData.year || "";
+          label = songData.label || "";
+          cover = songData.visual || songData.coverUrl || songData.cover?.src || "";
+          start = Number(songData.start) || 0;
+          end = Number(songData.end) || 0;
+        }
+      }
+    } catch (pullErr) {
+      console.warn("Pull fetch failed, falling back to live endpoint:", pullErr);
+    }
+  }
+
+  // 2. If no song from pull, fetch transistor live endpoint
+  if (!title || !artist) {
+    const liveUrl = "https://api.radiofrance.fr/livemeta/live/" + station.stationId + "/transistor_musical_player?ts=" + Date.now();
+    const liveResp = await fetch(liveUrl);
+    if (liveResp.ok) {
+      const liveData = await liveResp.json();
+      const now = liveData.now || {};
+      const secondLine = (now.secondLine || "").trim();
+      if (secondLine.includes(" \u2022 ")) {
+        const parts = secondLine.split(" \u2022 ");
+        artist = parts[0].trim();
+        title = parts.slice(1).join(" \u2022 ").trim();
+      } else if (secondLine.includes(" - ")) {
+        const parts = secondLine.split(" - ");
+        artist = parts[0].trim();
+        title = parts.slice(1).join(" - ").trim();
+      } else if (secondLine) {
+        title = secondLine;
+        artist = now.firstLine || station.name;
+      }
+
+      if (!album && now.firstLine) {
+        album = now.firstLine;
+      }
+
+      if (!cover && now.cover) {
+        cover = "https://www.radiofrance.fr/pikapi/images/" + now.cover + "/400x400";
+      }
+
+      if (!end && now.endTime) {
+        end = Number(now.endTime) || 0;
+      }
+    }
+  }
+
+  title = title || "Unknown Track";
+  artist = artist || "Unknown Artist";
+  cover = cover || "../icons/icon48.png";
+
+  return {
+    title,
+    artist,
+    album,
+    year,
+    label,
+    start,
+    end,
+    origin: station.name,
+    stationTag: station.tag,
+    coverUrl: cover,
+    links: generateSearchLinks(artist, title)
+  };
+}
+
+function renderFipTrackUI(track, station) {
+  const titleEl = document.getElementById("fip-title");
+  const artistEl = document.getElementById("fip-artist");
+  const albumEl = document.getElementById("fip-album");
+  const coverEl = document.getElementById("fip-cover");
+
+  currentFipTrack = track;
+  titleEl.textContent = track.title;
+  artistEl.textContent = track.artist;
+  albumEl.textContent = [track.album, track.year].filter(Boolean).join(" - ") || station.name;
+  coverEl.src = track.coverUrl;
+  updateSearchLinks("fip-link-", track.links);
+}
+
+async function evaluateAntiRapForTrack(track, stationKey, seq) {
+  if (fipIsSwitching) {
+    return;
+  }
+
+  const monitorAntiRap = fipAntiRapEnabled && isFipAntiRapMonitoredStation(stationKey);
+  setFipGenreBadge("Checking genre...", "bg-light text-secondary border");
+  updateFipLyricsButtonVisibility(false);
+
+  const verdict = await classifyFipTrackWithGemini(track);
+  if (seq !== fipCheckSequence) return;
+
+  if (verdict.error === "no_key") {
+    setFipGenreBadge("Set Gemini key", "bg-warning-subtle text-dark border border-warning", "Configure Gemini API Key in Parameters");
+    if (monitorAntiRap) {
+      showFipAntiRapAlert(
+        "alert-warning",
+        "!",
+        "Gemini API key missing. Open Parameters to configure it and enable Auto-skip Rap.",
+        false,
+        true
+      );
+    }
+    return;
+  }
+
+  if (verdict.error) {
+    setFipGenreBadge("Genre unknown", "bg-light text-muted border");
+    if (stationKey === "fip_sacre_francais") {
+      updateFipLyricsButtonVisibility(true);
+    }
+    scheduleNextFipCheck(track.end);
+    return;
+  }
+
+  const tip = verdict.cached
+    ? "Cached classification"
+    : `${verdict.model || "Gemini"} (${verdict.elapsedMs || "?"}ms)`;
+
+  // Show lyrics button whenever the genre is chanson
+  const chanson = isChansonGenre(verdict, stationKey);
+  updateFipLyricsButtonVisibility(chanson);
+
+  if (!verdict.isRap) {
+    setFipGenreBadge(verdict.genre, "bg-success-subtle text-success border border-success-subtle", tip);
+    scheduleNextFipCheck(track.end);
+    return;
+  }
+
+  // Track is rap: always display badge, only auto-switch if enabled on FIP / FIP Nouveautes
+  setFipGenreBadge(`🤢 ${verdict.genre}`, "bg-danger-subtle text-danger border border-danger-subtle", tip);
+  if (!monitorAntiRap) {
+    scheduleNextFipCheck(track.end);
+    return;
+  }
+
+  // Rap detected on monitored station!
+  const currentStation = FIP_STATIONS[stationKey];
+  const currentLabel = formatFipTrackLabel(track);
+
+  const audioEl = document.getElementById("fip-audio-element");
+  const isPlaying = Boolean(audioEl && !audioEl.paused);
+  if (!isPlaying) {
+    showFipAntiRapAlert(
+      "alert-warning",
+      "🤢",
+      `Rap detected on ${currentStation.name} ("${currentLabel}"). Press Play to auto-switch.`,
+      true,
+      false,
+      [stationKey]
+    );
+    fipLastSkippedTrack = track;
+    fipLastSkippedFromStation = stationKey;
+    return;
+  }
+
+  // Switch automatically while playing
+  fipIsSwitching = true;
+  try {
+    const otherKey = stationKey === "fip" ? "fip_nouveautes" : "fip";
+    const otherStation = FIP_STATIONS[otherKey];
+    const otherTrack = await fetchStationLiveTrack(otherStation);
+    const otherVerdict = await classifyFipTrackWithGemini(otherTrack);
+
+    fipLastSkippedTrack = track;
+    fipLastSkippedFromStation = stationKey;
+
+    if (otherVerdict && otherVerdict.isRap === true) {
+      // Both FIP Direct and FIP Nouveautes are playing rap! Escape to FIP Cultes with double emoji.
+      const cultesStation = FIP_STATIONS.fip_cultes;
+      const otherLabel = formatFipTrackLabel(otherTrack);
+      clearFipAutoCheckTimer();
+      await switchFipStation("fip_cultes", true);
+      const cultesTrack = await fetchStationLiveTrack(cultesStation);
+      renderFipTrackUI(cultesTrack, cultesStation);
+      setFipGenreBadge("FIP Cultes rescue", "bg-danger text-white");
+      showFipAntiRapAlert(
+        "alert-danger",
+        "🤢🤢",
+        `Rap on BOTH ${currentStation.name} ("${currentLabel}") and ${otherStation.name} ("${otherLabel}")! Escaped to ${cultesStation.name}.`,
+        true,
+        false,
+        [stationKey, otherKey]
+      );
+    } else {
+      await switchFipStation(otherKey, true);
+      renderFipTrackUI(otherTrack, otherStation);
+      if (otherVerdict && !otherVerdict.error && !otherVerdict.isRap) {
+        setFipGenreBadge(otherVerdict.genre, "bg-success-subtle text-success border border-success-subtle");
+      } else {
+        setFipGenreBadge("Switched", "bg-warning-subtle text-dark border border-warning");
+      }
+      showFipAntiRapAlert(
+        "alert-warning",
+        "🤢",
+        `Rap detected on ${currentStation.name} ("${currentLabel}") -> switched to ${otherStation.name}.`,
+        true,
+        false,
+        [stationKey]
+      );
+      scheduleNextFipCheck(otherTrack.end);
+    }
+  } finally {
+    fipIsSwitching = false;
+  }
+}
+
 async function refreshFipLive() {
   const loadingEl = document.getElementById("fip-loading");
   const loadingTextEl = document.getElementById("fip-loading-text");
@@ -516,101 +1500,23 @@ async function refreshFipLive() {
   const albumEl = document.getElementById("fip-album");
   const coverEl = document.getElementById("fip-cover");
 
+  const stationKey = currentStationKey;
   const station = getActiveStation();
+  const seq = ++fipCheckSequence;
+
   if (loadingTextEl) {
     loadingTextEl.textContent = "Fetching live track from " + station.name + "...";
   }
 
+  let track = null;
   try {
     loadingEl.classList.remove("d-none");
     contentEl.classList.add("opacity-50");
 
-    let title = "";
-    let artist = "";
-    let album = "";
-    let year = "";
-    let cover = "";
+    track = await fetchStationLiveTrack(station);
+    if (seq !== fipCheckSequence) return;
 
-    // 1. Try pullId first if available (provides rich metadata: album, year)
-    if (station.pullId) {
-      try {
-        const pullUrl = "https://api.radiofrance.fr/livemeta/pull/" + station.pullId + "?ts=" + Date.now();
-        const pullResp = await fetch(pullUrl);
-        if (pullResp.ok) {
-          const pullData = await pullResp.json();
-          const nowTs = Math.floor(Date.now() / 1000);
-          const steps = Object.values(pullData.steps || {});
-          const songs = steps.filter((s) => s && (s.embedType === "song" || s.title));
-          let songData = songs.find((s) => s.start <= nowTs && nowTs <= s.end);
-          if (!songData && songs.length > 0) {
-            songs.sort((a, b) => (b.start || 0) - (a.start || 0));
-            songData = songs[0];
-          }
-          if (songData) {
-            title = songData.title || songData.name || "";
-            artist = songData.authors || songData.performers || (songData.highlightedArtists && songData.highlightedArtists[0]) || songData.artist || "";
-            album = songData.titreAlbum || songData.album?.title || songData.album || "";
-            year = songData.anneeEditionMusique || songData.releaseYear || songData.year || "";
-            cover = songData.visual || songData.coverUrl || songData.cover?.src || "";
-          }
-        }
-      } catch (pullErr) {
-        console.warn("Pull fetch failed, falling back to live endpoint:", pullErr);
-      }
-    }
-
-    // 2. If no song from pull, fetch transistor live endpoint
-    if (!title || !artist) {
-      const liveUrl = "https://api.radiofrance.fr/livemeta/live/" + station.stationId + "/transistor_musical_player?ts=" + Date.now();
-      const liveResp = await fetch(liveUrl);
-      if (liveResp.ok) {
-        const liveData = await liveResp.json();
-        const now = liveData.now || {};
-        const secondLine = (now.secondLine || "").trim();
-        if (secondLine.includes(" \u2022 ")) {
-          const parts = secondLine.split(" \u2022 ");
-          artist = parts[0].trim();
-          title = parts.slice(1).join(" \u2022 ").trim();
-        } else if (secondLine.includes(" - ")) {
-          const parts = secondLine.split(" - ");
-          artist = parts[0].trim();
-          title = parts.slice(1).join(" - ").trim();
-        } else if (secondLine) {
-          title = secondLine;
-          artist = now.firstLine || station.name;
-        }
-
-        if (!album && now.firstLine) {
-          album = now.firstLine;
-        }
-
-        if (!cover && now.cover) {
-          cover = "https://www.radiofrance.fr/pikapi/images/" + now.cover + "/400x400";
-        }
-      }
-    }
-
-    title = title || "Unknown Track";
-    artist = artist || "Unknown Artist";
-    cover = cover || "../icons/icon48.png";
-
-    currentFipTrack = {
-      title,
-      artist,
-      album,
-      year,
-      origin: station.name,
-      stationTag: station.tag,
-      coverUrl: cover,
-      links: generateSearchLinks(artist, title)
-    };
-
-    titleEl.textContent = title;
-    artistEl.textContent = artist;
-    albumEl.textContent = [album, year].filter(Boolean).join(" - ") || station.name;
-    coverEl.src = cover;
-
-    updateSearchLinks("fip-link-", currentFipTrack.links);
+    renderFipTrackUI(track, station);
   } catch (err) {
     console.warn("Could not fetch FIP live directly:", err);
     titleEl.textContent = station.name + " Live";
@@ -620,6 +1526,15 @@ async function refreshFipLive() {
   } finally {
     loadingEl.classList.add("d-none");
     contentEl.classList.remove("opacity-50");
+  }
+
+  // Run genre check on all FIP stations after hiding the spinner so the UI stays responsive
+  if (track) {
+    const newTrackKey = getFipTrackCacheKey(track.artist, track.title);
+    if (fipLyricsCurrentTrackKey && newTrackKey !== fipLyricsCurrentTrackKey) {
+      closeFipLyricsCard();
+    }
+    evaluateAntiRapForTrack(track, stationKey, seq);
   }
 }
 
@@ -980,15 +1895,84 @@ function downloadBlob(content, filename, contentType) {
   URL.revokeObjectURL(url);
 }
 
+// 0. GLOBAL PARAMETERS MODULE
+function openParametersModal() {
+  if (!parametersModalInstance && window.bootstrap && window.bootstrap.Modal) {
+    const paramsModalEl = document.getElementById("parametersModal");
+    if (paramsModalEl) {
+      parametersModalInstance = new bootstrap.Modal(paramsModalEl);
+    }
+  }
+  if (parametersModalInstance) {
+    parametersModalInstance.show();
+    setTimeout(() => {
+      const keyInput = document.getElementById("gemini-api-key-input");
+      if (keyInput) keyInput.focus();
+    }, 150);
+  }
+}
+
+function setupParametersModule() {
+  const openBtn = document.getElementById("btn-open-parameters");
+  const eventsLink = document.getElementById("events-open-params-link");
+  const geminiKeyInput = document.getElementById("gemini-api-key-input");
+  const geminiSaveKeyBtn = document.getElementById("gemini-save-key-btn");
+  const geminiSavedMsg = document.getElementById("gemini-key-saved-msg");
+
+  if (openBtn) {
+    openBtn.addEventListener("click", openParametersModal);
+  }
+  if (eventsLink) {
+    eventsLink.addEventListener("click", openParametersModal);
+  }
+
+  chrome.storage.local.get({ geminiApiKey: "" }, (res) => {
+    const key = res.geminiApiKey || "";
+    if (geminiKeyInput) geminiKeyInput.value = key;
+    updateGeminiStatusBadge(key);
+  });
+
+  if (geminiSaveKeyBtn) {
+    geminiSaveKeyBtn.addEventListener("click", () => {
+      const keyVal = geminiKeyInput ? geminiKeyInput.value.trim() : "";
+      chrome.storage.local.set({ geminiApiKey: keyVal }, () => {
+        updateGeminiStatusBadge(keyVal);
+        geminiSaveKeyBtn.textContent = "Saved!";
+        geminiSaveKeyBtn.classList.replace("btn-outline-primary", "btn-success");
+        if (geminiSavedMsg) {
+          geminiSavedMsg.classList.remove("d-none");
+        }
+        if (keyVal && fipAntiRapEnabled && isFipAntiRapMonitoredStation(currentStationKey)) {
+          refreshFipLive();
+        }
+        setTimeout(() => {
+          geminiSaveKeyBtn.textContent = "Save";
+          geminiSaveKeyBtn.classList.replace("btn-success", "btn-outline-primary");
+          if (geminiSavedMsg) {
+            geminiSavedMsg.classList.add("d-none");
+          }
+        }, 2000);
+      });
+    });
+  }
+
+  if (geminiKeyInput) {
+    geminiKeyInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (geminiSaveKeyBtn) {
+          geminiSaveKeyBtn.click();
+        }
+      }
+    });
+  }
+}
+
 // 3. SPECTACLES & CALENDAR MODULE
 function setupEventsModule() {
   const scanBtn = document.getElementById("events-scan-tab-btn");
   const aiScanBtn = document.getElementById("events-ai-scan-btn");
   const openSelectedBtn = document.getElementById("events-open-selected-btn");
-  const geminiKeyInput = document.getElementById("gemini-api-key-input");
-  const geminiSaveKeyBtn = document.getElementById("gemini-save-key-btn");
-  const geminiSavedMsg = document.getElementById("gemini-key-saved-msg");
-  const geminiStatusBadge = document.getElementById("gemini-status-badge");
   const targetCalInput = document.getElementById("event-input-calendar");
   const debugToggle = document.getElementById("ai-debug-toggle");
   const debugClearBtn = document.getElementById("ai-debug-clear-btn");
@@ -996,12 +1980,8 @@ function setupEventsModule() {
   // Default Calendar ID for "Interesting" agenda
   const DEFAULT_CALENDAR_ID = "";
 
-  // Load saved Gemini API Key & Target Calendar
-  chrome.storage.local.get({ geminiApiKey: "", targetCalendarId: DEFAULT_CALENDAR_ID, showAiDebugLog: false }, (res) => {
-    const key = res.geminiApiKey || "";
-    if (geminiKeyInput) geminiKeyInput.value = key;
-    updateGeminiStatusBadge(key);
-    
+  // Load saved Target Calendar & Debug Log state
+  chrome.storage.local.get({ targetCalendarId: DEFAULT_CALENDAR_ID, showAiDebugLog: false }, (res) => {
     let savedCal = res.targetCalendarId;
     if (!savedCal || savedCal === "Interesting") savedCal = DEFAULT_CALENDAR_ID;
     if (targetCalInput) targetCalInput.value = savedCal;
@@ -1031,38 +2011,6 @@ function setupEventsModule() {
   if (targetCalInput) {
     targetCalInput.addEventListener("change", () => {
       chrome.storage.local.set({ targetCalendarId: targetCalInput.value.trim() });
-    });
-  }
-
-  if (geminiSaveKeyBtn) {
-    geminiSaveKeyBtn.addEventListener("click", () => {
-      const keyVal = geminiKeyInput ? geminiKeyInput.value.trim() : "";
-      chrome.storage.local.set({ geminiApiKey: keyVal }, () => {
-        updateGeminiStatusBadge(keyVal);
-        geminiSaveKeyBtn.textContent = "Saved!";
-        geminiSaveKeyBtn.classList.replace("btn-outline-primary", "btn-success");
-        if (geminiSavedMsg) {
-          geminiSavedMsg.classList.remove("d-none");
-        }
-        setTimeout(() => {
-          geminiSaveKeyBtn.textContent = "Save";
-          geminiSaveKeyBtn.classList.replace("btn-success", "btn-outline-primary");
-          if (geminiSavedMsg) {
-            geminiSavedMsg.classList.add("d-none");
-          }
-        }, 2000);
-      });
-    });
-  }
-
-  if (geminiKeyInput) {
-    geminiKeyInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        if (geminiSaveKeyBtn) {
-          geminiSaveKeyBtn.click();
-        }
-      }
     });
   }
 
@@ -1284,11 +2232,12 @@ async function scanCurrentPageWithGeminiAI() {
   const apiKey = (storageRes.geminiApiKey || "").trim();
 
   if (!apiKey) {
-    const collapseEl = document.getElementById("gemini-settings-collapse");
-    if (collapseEl && window.bootstrap && window.bootstrap.Collapse) {
-      bootstrap.Collapse.getOrCreateInstance(collapseEl).show();
+    listContainer.innerHTML = `<div class="alert alert-warning small text-center py-2 mb-0">Gemini API key missing. <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 ms-1" id="events-missing-key-params-btn">&#9881; Open Parameters</button></div>`;
+    const missingKeyBtn = document.getElementById("events-missing-key-params-btn");
+    if (missingKeyBtn) {
+      missingKeyBtn.addEventListener("click", openParametersModal);
     }
-    listContainer.innerHTML = `<div class="text-warning small text-center py-2">Please configure your Google Gemini API key above to use AI Smart Scan.</div>`;
+    openParametersModal();
     return;
   }
 

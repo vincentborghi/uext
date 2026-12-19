@@ -24,6 +24,9 @@
           <span style="font-size: 0.95rem; line-height: 1;">&#x29C9;</span>
           <span id="popout-btn-text" class="small">Pop out</span>
         </button>
+        <button id="btn-open-parameters" class="btn btn-sm btn-outline-secondary py-0 px-2 d-flex align-items-center" title="Parameters (shared settings)" aria-label="Parameters">
+          <span style="font-size: 1rem; line-height: 1;">&#9881;</span>
+        </button>
         <button type="button" class="btn-close ms-1" id="btn-close-app" aria-label="Close" title="Close My Extras" style="font-size: 0.72rem; cursor: pointer;"></button>
       </div>
     </header>
@@ -92,13 +95,15 @@
               </div>
             </div>
 
-            <!-- Settings Accordion (Target Calendar, AI & Debug) -->
+            <!-- Settings Accordion (Target Calendar & Debug) -->
             <div class="mb-0">
               <div class="d-flex justify-content-between align-items-center">
                 <a class="small text-decoration-none cursor-pointer" data-bs-toggle="collapse" href="#gemini-settings-collapse" role="button">
-                  Settings (Target Calendar, AI &amp; Debug)
+                  Settings (Target Calendar &amp; Debug)
                 </a>
-                <span id="gemini-status-badge" class="badge bg-secondary" style="font-size: 0.68rem;">Key not configured</span>
+                <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none small" id="events-open-params-link" title="Open global Parameters">
+                  &#9881; Parameters
+                </button>
               </div>
               <div class="collapse mt-2" id="gemini-settings-collapse">
                 <div class="p-2 border rounded bg-white">
@@ -110,23 +115,6 @@
                       <div class="form-text text-muted mt-1" style="font-size: 0.68rem;">
                         Google Calendar ID (ex: <code>c_xxxx@group.calendar.google.com</code>) to automatically select your secondary agenda.
                       </div>
-                    </div>
-                  </div>
-
-                  <!-- Gemini API Key -->
-                  <div class="row g-2 align-items-center mb-1">
-                    <label class="col-sm-3 col-form-label col-form-label-sm fw-semibold" for="gemini-api-key-input">Gemini API Key</label>
-                    <div class="col-sm-9">
-                      <div class="input-group input-group-sm">
-                        <input type="password" id="gemini-api-key-input" class="form-control form-control-sm" placeholder="Paste your AIzaSy... key here">
-                        <button type="button" class="btn btn-outline-primary" id="gemini-save-key-btn">Save</button>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="row g-2 mb-2 pb-2 border-bottom">
-                    <div class="col-sm-9 offset-sm-3 d-flex justify-content-between align-items-center">
-                      <span id="gemini-key-saved-msg" class="small text-success d-none">Saved!</span>
-                      <a href="https://aistudio.google.com/app/apikey" target="_blank" class="small text-muted" style="font-size:0.7rem;">Get free API key on Google AI Studio &rarr;</a>
                     </div>
                   </div>
 
@@ -206,24 +194,70 @@
       <section class="tab-pane fade" id="tab-fip" role="tabpanel">
         <div class="card shadow-sm mb-3">
           <div class="card-body p-3">
-            <!-- Station Selector Row -->
-            <div class="row g-2 align-items-center mb-3 pb-2 border-bottom">
-              <label class="col-sm-3 col-form-label col-form-label-sm fw-semibold" for="fip-station-select">FIP Station</label>
-              <div class="col-sm-9 d-flex gap-2 align-items-center">
-                <select id="fip-station-select" class="form-select form-select-sm fw-semibold">
-                  <option value="fip" selected>FIP (Direct)</option>
-                  <option value="fip_nouveautes">FIP Nouveautes</option>
-                  <option value="fip_cultes">FIP Cultes</option>
-                  <option value="fip_sacre_francais">FIP Sacre Francais</option>
-                  <option value="fip_jazz">FIP Jazz</option>
-                </select>
-                <button id="fip-play-btn" class="btn btn-sm btn-outline-primary py-0 px-3 text-nowrap flex-shrink-0 fw-semibold" title="Play or stop radio stream">
-                  Play
+            <!-- Station Selector Block -->
+            <div class="mb-2 pb-2 border-bottom">
+              <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                <span class="small fw-semibold text-secondary">FIP Stations</span>
+                <div class="d-flex gap-2 align-items-center">
+                  <button id="fip-play-btn" class="btn btn-sm btn-outline-primary py-0 px-3 text-nowrap flex-shrink-0 fw-semibold" title="Play or stop radio stream">
+                    Play
+                  </button>
+                  <button id="fip-refresh-btn" class="btn btn-sm btn-outline-secondary py-0 px-2 flex-shrink-0" title="Refresh live song">
+                    Refresh
+                  </button>
+                  <audio id="fip-audio-element" preload="none"></audio>
+                </div>
+              </div>
+              <div id="fip-station-selector" class="fip-station-grid" role="group" aria-label="FIP Stations">
+                <button type="button" class="fip-station-btn active" data-station="fip">
+                  <span class="fip-live-dot"></span><span>Direct</span>
                 </button>
-                <button id="fip-refresh-btn" class="btn btn-sm btn-outline-secondary py-0 px-2 flex-shrink-0" title="Refresh live song">
-                  Refresh
+                <button type="button" class="fip-station-btn" data-station="fip_nouveautes">
+                  <span class="fip-live-dot"></span><span>Nouveautes</span>
                 </button>
-                <audio id="fip-audio-element" preload="none"></audio>
+                <button type="button" class="fip-station-btn" data-station="fip_cultes">
+                  <span class="fip-live-dot"></span><span>Cultes</span>
+                </button>
+                <button type="button" class="fip-station-btn" data-station="fip_sacre_francais">
+                  <span class="fip-live-dot"></span><span>Sacre Francais</span>
+                </button>
+                <button type="button" class="fip-station-btn" data-station="fip_jazz">
+                  <span class="fip-live-dot"></span><span>Jazz</span>
+                </button>
+                <button type="button" class="fip-station-btn" data-station="fip_monde">
+                  <span class="fip-live-dot"></span><span>Monde</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Anti-Rap Auto-Switch Row -->
+            <div class="d-flex justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+              <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="fip-antirap-toggle">
+                <label class="form-check-label small fw-semibold" for="fip-antirap-toggle" title="Auto-switch between FIP and FIP Nouveautes on rap, or FIP Cultes if both play rap">
+                  Auto-skip Rap (Gemini)
+                </label>
+              </div>
+              <span id="fip-genre-badge" class="badge bg-light text-secondary border fw-normal d-none"></span>
+            </div>
+
+            <!-- Anti-Rap Alert Banner -->
+            <div id="fip-antirap-alert" class="alert alert-warning py-2 px-2 mb-3 small d-none" role="alert">
+              <div class="d-flex align-items-start justify-content-between gap-2">
+                <div class="d-flex align-items-start gap-2">
+                  <span id="fip-antirap-emoji" class="fs-5 lh-1 flex-shrink-0">🤢</span>
+                  <span id="fip-antirap-message"></span>
+                </div>
+                <button type="button" id="fip-antirap-dismiss-btn" class="btn-close btn-sm flex-shrink-0" aria-label="Close" style="font-size: 0.65rem;"></button>
+              </div>
+              <div class="mt-2 d-flex flex-wrap justify-content-end gap-1">
+                <div id="fip-antirap-preview-btns" class="d-inline-flex flex-wrap gap-1"></div>
+                <button type="button" id="fip-antirap-params-btn" class="btn btn-sm btn-outline-primary py-0 px-2 d-none" style="font-size: 0.72rem;">
+                  &#9881; Open Parameters
+                </button>
+                <button type="button" id="fip-antirap-whitelist-btn" class="btn btn-sm btn-outline-secondary py-0 px-2 d-none" style="font-size: 0.72rem;">
+                  Not rap (whitelist &amp; revert)
+                </button>
               </div>
             </div>
 
@@ -243,14 +277,42 @@
             </div>
 
             <!-- Quick external search links -->
-            <div class="mt-3 pt-2 border-top d-flex flex-wrap gap-1" id="fip-links-container">
+            <div class="mt-3 pt-2 border-top d-flex flex-wrap align-items-center gap-1" id="fip-links-container">
               <a id="fip-link-website" href="https://www.radiofrance.fr/fip" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-2 small fw-semibold">FIP Web Site</a>
               <a id="fip-link-yt" href="#" target="_blank" class="btn btn-sm btn-outline-danger py-0 px-2 small">YouTube</a>
               <a id="fip-link-discogs" href="#" target="_blank" class="btn btn-sm btn-outline-dark py-0 px-2 small">Discogs</a>
               <a id="fip-link-spotify" href="#" target="_blank" class="btn btn-sm btn-outline-success py-0 px-2 small">Spotify</a>
               <a id="fip-link-wiki" href="#" target="_blank" class="btn btn-sm btn-outline-info py-0 px-2 small">Wikipedia</a>
               <a id="fip-link-bandcamp" href="#" target="_blank" class="btn btn-sm btn-outline-secondary py-0 px-2 small">Bandcamp</a>
+              <button type="button" id="fip-lyrics-btn" class="btn btn-sm btn-primary py-0 px-2 small fw-semibold ms-auto d-none" title="Show full lyrics for this chanson (via LRCLIB, 0 tokens)">
+                Show Lyrics
+              </button>
             </div>
+          </div>
+        </div>
+
+        <!-- Lyrics Card (shown when user clicks Show Lyrics on a chanson) -->
+        <div class="card shadow-sm mb-3 d-none" id="fip-lyrics-card">
+          <div class="card-header bg-white py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2">
+              <h3 class="h6 mb-0 fw-semibold text-dark">Lyrics</h3>
+              <span id="fip-lyrics-mode-badge" class="badge bg-light text-secondary border fw-normal" style="font-size: 0.68rem;"></span>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+              <div class="d-inline-flex align-items-center gap-1 d-none" id="fip-lyrics-sync-controls" title="Adjust stream buffer delay offset">
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" id="fip-lyrics-offset-minus" style="font-size: 0.7rem;">-1s</button>
+                <span class="small text-muted" id="fip-lyrics-offset-label" style="min-width: 28px; text-align: center; font-size: 0.72rem;">0s</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" id="fip-lyrics-offset-plus" style="font-size: 0.7rem;">+1s</button>
+              </div>
+              <div class="form-check form-switch mb-0 d-none" id="fip-lyrics-autoscroll-wrap">
+                <input class="form-check-input" type="checkbox" role="switch" id="fip-lyrics-autoscroll-toggle" checked>
+                <label class="form-check-label small text-secondary" for="fip-lyrics-autoscroll-toggle" style="font-size: 0.74rem;">Auto-scroll</label>
+              </div>
+              <button type="button" class="btn-close btn-sm" id="fip-lyrics-close-btn" aria-label="Close" style="font-size: 0.65rem;"></button>
+            </div>
+          </div>
+          <div class="card-body p-2">
+            <div id="fip-lyrics-body" class="fip-lyrics-box rounded border p-2 small"></div>
           </div>
         </div>
 
@@ -583,6 +645,45 @@
           <div class="modal-footer py-2">
             <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
             <button type="button" class="btn btn-primary btn-sm" id="modal-track-save-btn">Save Track</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Global Parameters -->
+    <div class="modal fade" id="parametersModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header py-2">
+            <h5 class="modal-title h6 fw-bold">&#9881; Parameters</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body p-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="small fw-semibold text-dark">Shared AI Configuration</span>
+              <span id="gemini-status-badge" class="badge bg-secondary" style="font-size: 0.68rem;">Key not configured</span>
+            </div>
+            <div class="row g-2 align-items-center mb-1">
+              <label class="col-sm-4 col-form-label col-form-label-sm fw-semibold" for="gemini-api-key-input">Gemini API Key</label>
+              <div class="col-sm-8">
+                <div class="input-group input-group-sm">
+                  <input type="password" id="gemini-api-key-input" class="form-control form-control-sm" placeholder="Paste your AIzaSy... key here">
+                  <button type="button" class="btn btn-outline-primary" id="gemini-save-key-btn">Save</button>
+                </div>
+              </div>
+            </div>
+            <div class="row g-2 mb-2">
+              <div class="col-sm-8 offset-sm-4 d-flex justify-content-between align-items-center">
+                <span id="gemini-key-saved-msg" class="small text-success d-none">Saved!</span>
+                <a href="https://aistudio.google.com/app/apikey" target="_blank" class="small text-muted" style="font-size:0.72rem;">Get free API key on Google AI Studio &rarr;</a>
+              </div>
+            </div>
+            <div class="small text-muted border-top pt-2 mt-2">
+              This API key is shared across <strong>Schedule Event</strong> (AI Smart Scan) and <strong>FIP Live</strong> (Auto-skip Rap).
+            </div>
+          </div>
+          <div class="modal-footer py-2">
+            <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
           </div>
         </div>
       </div>
