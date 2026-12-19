@@ -79,7 +79,11 @@ let fipLyricsParsedLines = [];
 let fipLyricsTrackStartTs = 0;
 let fipLyricsOffsetSec = 0;
 let fipLyricsAutoScroll = true;
+let fipLyricsSearchMode = "chanson";
+let fipLyricsTranslateEnToFr = false;
+let fipLastLyricsRenderData = null;
 let fipLyricsActiveIndex = -1;
+const FIP_TRANS_CACHE_LIMIT = 100;
 let fipLyricsCurrentTrackKey = "";
 const FIP_PREVIEW_SECONDS = 10;
 const FIP_RAP_CACHE_LIMIT = 500;
@@ -195,6 +199,9 @@ async function openStandaloneWindow() {
 document.addEventListener('DOMContentLoaded', async () => {
   const shouldContinue = await initStandaloneWindowMode();
   if (!shouldContinue) return;
+  const initialThemeCfg = window.GuiThemeEngine
+    ? await window.GuiThemeEngine.loadGuiThemeConfig()
+    : null;
   setupNavigation();
   setupStarRatingListeners();
   await setupFipModule();
@@ -202,6 +209,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupEventsModule();
   setupBnfModule();
   setupParametersModule();
+  setupGuiTunerModule(initialThemeCfg);
 
   if (window.bootstrap && window.bootstrap.Modal) {
     const modalEl = document.getElementById('trackModal');
@@ -214,7 +222,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   await loadActiveTabInfo();
   await refreshCalendarExtractionFromTab();
-  await refreshFipLive();
   await loadLibrary();
 });
 
@@ -346,8 +353,46 @@ async function refreshCalendarExtractionFromTab() {
   }
 }
 
+function scrollExpandedIntoView(targetEl) {
+  if (!targetEl) return;
+  requestAnimationFrame(() => {
+    const container = targetEl.closest(".main-view") || document.querySelector(".main-view");
+    if (!container) {
+      targetEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return;
+    }
+
+    const containerRect = container.getBoundingClientRect();
+    const elRect = targetEl.getBoundingClientRect();
+    if (elRect.height === 0) return;
+
+    const pad = 12;
+    let targetTop = null;
+
+    if (elRect.height + pad * 2 >= containerRect.height) {
+      targetTop = container.scrollTop + (elRect.top - containerRect.top) - pad;
+    } else if (elRect.bottom + pad > containerRect.bottom) {
+      const bottomAlignedTop = container.scrollTop + (elRect.bottom - containerRect.bottom) + pad;
+      const topAlignedTop = container.scrollTop + (elRect.top - containerRect.top) - pad;
+      targetTop = Math.min(bottomAlignedTop, topAlignedTop);
+    } else if (elRect.top - pad < containerRect.top) {
+      targetTop = container.scrollTop + (elRect.top - containerRect.top) - pad;
+    }
+
+    if (targetTop !== null) {
+      container.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
+    }
+  });
+}
+
 function setupNavigation() {
   const tabs = document.querySelectorAll('#nav-tabs button');
+
+  document.addEventListener("shown.bs.collapse", (e) => {
+    if (e.target && e.target.closest(".main-view")) {
+      scrollExpandedIntoView(e.target);
+    }
+  });
   
   tabs.forEach((tabBtn) => {
     tabBtn.addEventListener('shown.bs.tab', (event) => {
@@ -463,6 +508,18 @@ function updateFipPreviewButtonsUI() {
   });
 }
 
+function setFipStoppedState(isStopped) {
+  const contentEl = document.getElementById("fip-content");
+  if (contentEl) {
+    contentEl.classList.toggle("fip-stopped", isStopped);
+  }
+  if (isStopped) {
+    clearFipAutoCheckTimer();
+    stopFipLyricsSync();
+  }
+  chrome.storage.local.set({ fipIsStopped: isStopped });
+}
+
 function setFipPlayButtonState(isPlaying) {
   const playBtn = document.getElementById("fip-play-btn");
   if (!playBtn) return;
@@ -498,10 +555,16 @@ function stopFipPreview(restoreAudio = true) {
         audioEl.src = station.streamUrl;
         audioEl.play().catch((err) => console.warn("Audio restore play error:", err));
         setFipPlayButtonState(true);
+        setFipStoppedState(false);
+        if (fipLyricsParsedLines.length > 0 && fipLyricsTrackStartTs > 0 && !fipLyricsSyncInterval) {
+          updateFipLyricsHighlight();
+          fipLyricsSyncInterval = setInterval(updateFipLyricsHighlight, 300);
+        }
       } else {
         audioEl.pause();
         audioEl.src = "";
         setFipPlayButtonState(false);
+        setFipStoppedState(true);
       }
     }
   }
@@ -563,17 +626,68 @@ async function setupFipModule() {
     selectedFipStation: "fip",
     fipAntiRapEnabled: false,
     fipLyricsOffsetSec: 0,
-    fipLyricsAutoScroll: true
+    fipLyricsAutoScroll: true,
+    fipLyricsSearchMode: "chanson",
+    fipLyricsTranslateEnToFr: false,
+    fipSaveCardCollapsed: false
   });
   if (savedFipRes.selectedFipStation && FIP_STATIONS[savedFipRes.selectedFipStation]) {
     currentStationKey = savedFipRes.selectedFipStation;
   }
   fipAntiRapEnabled = Boolean(savedFipRes.fipAntiRapEnabled);
-  fipLyricsOffsetSec = Number(savedFipRes.fipLyricsOffsetSec) || 0;
+  fipLyricsOffsetSec = 0;
+  chrome.storage.local.set({ fipLyricsOffsetSec: 0 });
   fipLyricsAutoScroll = savedFipRes.fipLyricsAutoScroll !== false;
+  fipLyricsSearchMode = savedFipRes.fipLyricsSearchMode === "always" ? "always" : "chanson";
+  fipLyricsTranslateEnToFr = Boolean(savedFipRes.fipLyricsTranslateEnToFr);
+
+  const safetyBox = document.getElementById("fip-safety-box");
+  const updateAntiRapBoxUI = (enabled) => {
+    if (safetyBox) {
+      safetyBox.classList.toggle("is-active", Boolean(enabled));
+    }
+  };
   if (antiRapToggle) {
     antiRapToggle.checked = fipAntiRapEnabled;
   }
+  updateAntiRapBoxUI(fipAntiRapEnabled);
+
+  // Collapsible Save to Music Library card (expanded by default)
+  const saveHeader = document.getElementById("fip-save-header");
+  const saveCollapseBtn = document.getElementById("fip-save-collapse-btn");
+  const saveCardBody = document.getElementById("fip-save-card-body");
+  let fipSaveCardCollapsed = Boolean(savedFipRes.fipSaveCardCollapsed);
+  const setFipSaveCardCollapsed = (collapsed) => {
+    fipSaveCardCollapsed = Boolean(collapsed);
+    if (saveCardBody) {
+      saveCardBody.classList.toggle("d-none", fipSaveCardCollapsed);
+    }
+    if (saveCollapseBtn) {
+      saveCollapseBtn.classList.toggle("is-collapsed", fipSaveCardCollapsed);
+      saveCollapseBtn.setAttribute("aria-expanded", fipSaveCardCollapsed ? "false" : "true");
+    }
+  };
+  const toggleFipSaveCard = () => {
+    setFipSaveCardCollapsed(!fipSaveCardCollapsed);
+    chrome.storage.local.set({ fipSaveCardCollapsed });
+    if (!fipSaveCardCollapsed) {
+      scrollExpandedIntoView(document.getElementById("fip-save-card"));
+    }
+  };
+  setFipSaveCardCollapsed(fipSaveCardCollapsed);
+  if (saveCollapseBtn) {
+    saveCollapseBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleFipSaveCard();
+    });
+  }
+  if (saveHeader) {
+    saveHeader.addEventListener("click", (e) => {
+      if (e.target.closest("#fip-save-collapse-btn")) return;
+      toggleFipSaveCard();
+    });
+  }
+
   setupFipLyricsControls();
 
   const websiteLink = document.getElementById("fip-link-website");
@@ -588,9 +702,12 @@ async function setupFipModule() {
   if (antiRapToggle) {
     antiRapToggle.addEventListener("change", async (e) => {
       fipAntiRapEnabled = e.target.checked;
+      updateAntiRapBoxUI(fipAntiRapEnabled);
       await chrome.storage.local.set({ fipAntiRapEnabled });
       if (fipAntiRapEnabled) {
-        await refreshFipLive();
+        if (audioEl && !audioEl.paused) {
+          await refreshFipLive();
+        }
       } else {
         stopFipPreview(true);
         hideFipAntiRapAlert();
@@ -679,20 +796,32 @@ async function setupFipModule() {
         audioEl.src = station.streamUrl;
         audioEl.play().catch((err) => console.warn("Audio stream play error:", err));
         setFipPlayButtonState(true);
+        setFipStoppedState(false);
+        updateFipStationButtonsUI();
+        await refreshFipLive();
       } else {
         setFipPlayButtonState(false);
+        setFipStoppedState(true);
+        updateFipStationButtonsUI();
       }
-      updateFipStationButtonsUI();
-      await refreshFipLive();
     });
   });
 
   if (refreshBtn) {
-    refreshBtn.addEventListener("click", refreshFipLive);
+    refreshBtn.addEventListener("click", () => refreshFipLive(false));
   }
 
+  const titleEl = document.getElementById("fip-title");
+  const artistEl = document.getElementById("fip-artist");
+  const albumEl = document.getElementById("fip-album");
+  if (titleEl && titleEl.textContent === "Loading track...") {
+    titleEl.textContent = "Stopped";
+    if (artistEl) artistEl.textContent = "Press Play to listen";
+    if (albumEl) albumEl.textContent = "";
+  }
   if (playBtn && audioEl) {
     setFipPlayButtonState(false);
+    setFipStoppedState(true);
 
     playBtn.addEventListener("click", async () => {
       if (fipPreviewStationKey) {
@@ -700,6 +829,7 @@ async function setupFipModule() {
         audioEl.pause();
         audioEl.src = "";
         setFipPlayButtonState(false);
+        setFipStoppedState(true);
         updateFipStationButtonsUI();
         return;
       }
@@ -709,15 +839,14 @@ async function setupFipModule() {
         audioEl.src = station.streamUrl;
         audioEl.play().catch((err) => console.warn("Audio stream play error:", err));
         setFipPlayButtonState(true);
+        setFipStoppedState(false);
         updateFipStationButtonsUI();
-        if (fipAntiRapEnabled) {
-          await refreshFipLive();
-        }
+        await refreshFipLive();
       } else {
         audioEl.pause();
         audioEl.src = "";
         setFipPlayButtonState(false);
-        clearFipAutoCheckTimer();
+        setFipStoppedState(true);
         updateFipStationButtonsUI();
       }
     });
@@ -807,12 +936,12 @@ function setFipGenreBadge(text, extraClass = "bg-light text-secondary border", t
   const badge = document.getElementById("fip-genre-badge");
   if (!badge) return;
   if (!text) {
-    badge.className = "badge bg-light text-secondary border fw-normal d-none";
+    badge.className = "badge fip-genre-pill bg-light text-secondary border fw-normal d-none";
     badge.textContent = "";
     badge.title = "";
     return;
   }
-  badge.className = `badge fw-normal ${extraClass}`;
+  badge.className = `badge fip-genre-pill fw-normal ${extraClass}`;
   badge.textContent = text;
   badge.title = tooltip;
 }
@@ -860,7 +989,7 @@ function showFipAntiRapAlert(alertClass, emoji, message, showWhitelistBtn = fals
   const emailTextEl = document.getElementById("fip-antirap-email-text");
   if (!alertEl || !emojiEl || !msgEl) return;
 
-  alertEl.className = `alert ${alertClass} py-2 px-2 mb-3 small`;
+  alertEl.className = `alert ${alertClass} py-2 px-2 mt-3 mb-0 small`;
   emojiEl.textContent = emoji;
   msgEl.textContent = message;
   if (whitelistBtn) {
@@ -943,6 +1072,10 @@ async function switchFipStation(targetKey, autoPlay = true) {
   updateFipStationButtonsUI();
 }
 
+let fipBoundaryRetryCount = 0;
+let fipLastRenderedTrackKey = "";
+let fipLastRenderedStationKey = "";
+
 function scheduleNextFipCheck(trackEndTs) {
   clearFipAutoCheckTimer();
   const audioEl = document.getElementById("fip-audio-element");
@@ -951,13 +1084,19 @@ function scheduleNextFipCheck(trackEndTs) {
   }
 
   const nowTs = Math.floor(Date.now() / 1000);
-  let delaySeconds = 25;
+  let delaySeconds = 10;
   if (trackEndTs && trackEndTs > nowTs) {
-    delaySeconds = Math.max(8, Math.min(180, (trackEndTs - nowTs) + 5));
+    // Poll just 1 second after scheduled track end instead of +5s/min 8s
+    delaySeconds = Math.max(2, Math.min(180, (trackEndTs - nowTs) + 1));
+    fipBoundaryRetryCount = 0;
+  } else {
+    // API rollover lag: retry fast every 3s for up to 6 attempts, then 10s
+    fipBoundaryRetryCount += 1;
+    delaySeconds = fipBoundaryRetryCount <= 6 ? 3 : 10;
   }
 
   fipAutoCheckTimer = setTimeout(() => {
-    refreshFipLive();
+    refreshFipLive(true);
   }, delaySeconds * 1000);
 }
 
@@ -1018,11 +1157,8 @@ function isChansonGenre(verdict, stationKey) {
   return false;
 }
 
-function updateFipLyricsButtonVisibility(show) {
-  const btn = document.getElementById("fip-lyrics-btn");
-  if (btn) {
-    btn.classList.toggle("d-none", !show);
-  }
+function updateFipLyricsButtonVisibility(_show) {
+  // Lyrics expand/collapse is unified in the Lyrics card header.
 }
 
 function updateFipLyricsOffsetLabel() {
@@ -1030,7 +1166,16 @@ function updateFipLyricsOffsetLabel() {
   if (label) {
     const sign = fipLyricsOffsetSec > 0 ? "+" : "";
     label.textContent = `${sign}${fipLyricsOffsetSec}s`;
+    label.classList.toggle("is-offset", fipLyricsOffsetSec !== 0);
   }
+}
+
+function setFipLyricsOffset(nextSec) {
+  const clamped = Math.max(-60, Math.min(60, Math.round(Number(nextSec) || 0)));
+  fipLyricsOffsetSec = clamped;
+  updateFipLyricsOffsetLabel();
+  chrome.storage.local.set({ fipLyricsOffsetSec });
+  updateFipLyricsHighlight();
 }
 
 function stopFipLyricsSync() {
@@ -1041,26 +1186,208 @@ function stopFipLyricsSync() {
 }
 
 function updateFipLyricsToggleLabel() {
-  const btn = document.getElementById("fip-lyrics-btn");
-  const card = document.getElementById("fip-lyrics-card");
-  if (!btn) return;
-  const isOpen = Boolean(card && !card.classList.contains("d-none"));
-  btn.textContent = isOpen ? "\u266b Hide Lyrics" : "\u266b Show Lyrics";
+  const collapseBtn = document.getElementById("fip-lyrics-collapse-btn");
+  const collapseBody = document.getElementById("fip-lyrics-collapse-body");
+  if (!collapseBtn) return;
+  const isOpen = Boolean(collapseBody && !collapseBody.classList.contains("d-none"));
+  collapseBtn.classList.toggle("is-collapsed", !isOpen);
+  collapseBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
 }
 
 function closeFipLyricsCard() {
   stopFipLyricsSync();
-  const card = document.getElementById("fip-lyrics-card");
-  if (card) card.classList.add("d-none");
+  const collapseBody = document.getElementById("fip-lyrics-collapse-body");
+  if (collapseBody) collapseBody.classList.add("d-none");
   updateFipLyricsToggleLabel();
 }
 
+let fipLyricsPopoutWindowId = null;
+let fipPinnedCopyCount = 0;
+
+function computeLyricsSideWindowBounds(popWidth, popHeight, cascadeOffset = 0) {
+  const availLeft = typeof window.screen.availLeft === "number" ? window.screen.availLeft : 0;
+  const availWidth = typeof window.screen.availWidth === "number" ? window.screen.availWidth : 1920;
+  const rightCandidate = window.screenX + window.outerWidth + 12;
+  let left = rightCandidate;
+  if (rightCandidate + popWidth > availLeft + availWidth) {
+    left = Math.max(availLeft, window.screenX - popWidth - 12);
+  }
+  const top = Math.max(0, window.screenY + cascadeOffset);
+  return {
+    left: Math.round(left + cascadeOffset),
+    top: Math.round(top)
+  };
+}
+
+function flashPinCopyFeedback(btnEl) {
+  if (!btnEl) return;
+  btnEl.textContent = "\u2713 Pinned copy";
+  btnEl.classList.add("fip-btn-primary");
+  clearTimeout(btnEl._pinFlashTimer);
+  btnEl._pinFlashTimer = setTimeout(() => {
+    btnEl.textContent = "\ud83d\udccc Pin Copy";
+    btnEl.classList.remove("fip-btn-primary");
+  }, 1300);
+}
+
+async function openLyricsPopoutWindow() {
+  const popWidth = 460;
+  const popHeight = Math.min(720, Math.max(520, Math.round(window.outerHeight || 640)));
+
+  if (fipLyricsPopoutWindowId !== null) {
+    try {
+      await chrome.windows.update(fipLyricsPopoutWindowId, { focused: true });
+      closeFipLyricsCard();
+      return;
+    } catch (err) {
+      fipLyricsPopoutWindowId = null;
+    }
+  }
+
+  // Place pop-out beside the FIP Live window so it never covers the player
+  const pos = computeLyricsSideWindowBounds(popWidth, popHeight, 0);
+
+  const created = await chrome.windows.create({
+    url: chrome.runtime.getURL("popup/lyrics.html"),
+    type: "popup",
+    width: popWidth,
+    height: popHeight,
+    left: pos.left,
+    top: pos.top
+  });
+  if (created && created.id) {
+    fipLyricsPopoutWindowId = created.id;
+  }
+  // Collapse inline lyrics card after popping out (user can re-open it via Show Lyrics)
+  closeFipLyricsCard();
+}
+
+async function openPinnedLyricsCopyWindow() {
+  const state = fipLastLyricsRenderData;
+  if (!state) return;
+
+  const snapId = `snap_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const lines = state.isSynced
+    ? (state.syncedLines || []).map((l) => l.text || "\u266a")
+    : (state.plainLines || []);
+
+  let translations = Array.isArray(state.translations) ? state.translations.slice() : [];
+  if (state.isEnglish && translations.length === 0 && state.track) {
+    const trackKey = getFipTrackCacheKey(state.track.artist, state.track.title);
+    const cacheRes = await chrome.storage.local.get({ fipLyricsTransCache: {} });
+    const cached = cacheRes.fipLyricsTransCache && cacheRes.fipLyricsTransCache[trackKey];
+    if (cached && Array.isArray(cached.translations) && cached.translations.length === lines.length) {
+      translations = cached.translations.slice();
+    }
+  }
+
+  const snapshot = {
+    id: snapId,
+    pinnedAt: Date.now(),
+    title: (state.track && state.track.title) || "Lyrics",
+    artist: (state.track && state.track.artist) || "",
+    modeLabel: state.modeLabel || "",
+    plainText: lines.join("\n"),
+    isEnglish: Boolean(state.isEnglish),
+    translations,
+    translateEnabled: Boolean(fipLyricsTranslateEnToFr)
+  };
+
+  const res = await chrome.storage.local.get({ fipPinnedLyricsSnapshots: {} });
+  const rawSnaps = res.fipPinnedLyricsSnapshots && typeof res.fipPinnedLyricsSnapshots === "object"
+    ? res.fipPinnedLyricsSnapshots
+    : {};
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  const entries = Object.entries(rawSnaps)
+    .filter(([, val]) => val && Number(val.pinnedAt) >= cutoff)
+    .sort((a, b) => Number(b[1].pinnedAt) - Number(a[1].pinnedAt))
+    .slice(0, 11);
+
+  const nextSnaps = {};
+  entries.forEach(([k, v]) => {
+    nextSnaps[k] = v;
+  });
+  nextSnaps[snapId] = snapshot;
+  await chrome.storage.local.set({ fipPinnedLyricsSnapshots: nextSnaps });
+
+  const popWidth = 440;
+  const popHeight = Math.min(720, Math.max(500, Math.round(window.outerHeight || 620)));
+  const cascade = (fipPinnedCopyCount % 5) * 26;
+  const pos = computeLyricsSideWindowBounds(popWidth, popHeight, cascade);
+  fipPinnedCopyCount += 1;
+
+  await chrome.windows.create({
+    url: chrome.runtime.getURL(`popup/lyrics.html?pinned=${encodeURIComponent(snapId)}`),
+    type: "popup",
+    width: popWidth,
+    height: popHeight,
+    left: pos.left,
+    top: pos.top
+  });
+
+  flashPinCopyFeedback(document.getElementById("fip-lyrics-pin-btn"));
+}
+
 function setupFipLyricsControls() {
-  const lyricsBtn = document.getElementById("fip-lyrics-btn");
-  const closeBtn = document.getElementById("fip-lyrics-close-btn");
+  const lyricsHeader = document.getElementById("fip-lyrics-header");
+  const collapseBtn = document.getElementById("fip-lyrics-collapse-btn");
+  const popoutBtn = document.getElementById("fip-lyrics-popout-btn");
+  const pinBtn = document.getElementById("fip-lyrics-pin-btn");
+  const lyricsModeSelect = document.getElementById("fip-lyrics-mode-select");
   const autoScrollToggle = document.getElementById("fip-lyrics-autoscroll-toggle");
+  const translateToggle = document.getElementById("fip-lyrics-translate-toggle");
+  const minus3Btn = document.getElementById("fip-lyrics-offset-minus3");
   const minusBtn = document.getElementById("fip-lyrics-offset-minus");
+  const offsetResetBtn = document.getElementById("fip-lyrics-offset-label");
   const plusBtn = document.getElementById("fip-lyrics-offset-plus");
+  const plus3Btn = document.getElementById("fip-lyrics-offset-plus3");
+
+  const toggleLyricsCollapse = () => {
+    const collapseBody = document.getElementById("fip-lyrics-collapse-body");
+    const bodyEl = document.getElementById("fip-lyrics-body");
+    const isOpen = Boolean(collapseBody && !collapseBody.classList.contains("d-none"));
+    if (isOpen) {
+      closeFipLyricsCard();
+      return;
+    }
+
+    const curKey = currentFipTrack ? getFipTrackCacheKey(currentFipTrack.artist, currentFipTrack.title) : "";
+    const hasMatchingState = Boolean(
+      fipLastLyricsRenderData && fipLyricsCurrentTrackKey === curKey
+    );
+    if (hasMatchingState) {
+      if (collapseBody) collapseBody.classList.remove("d-none");
+      updateFipLyricsToggleLabel();
+      renderInlineLyricsFromState(fipLastLyricsRenderData);
+      scrollExpandedIntoView(document.getElementById("fip-lyrics-card"));
+    } else if (currentFipTrack) {
+      openFipLyricsForTrack(currentFipTrack, { scrollIntoView: true });
+    } else if (collapseBody && bodyEl) {
+      collapseBody.classList.remove("d-none");
+      bodyEl.classList.add("fip-lyrics-compact");
+      bodyEl.innerHTML = `<div class="fip-lyrics-empty-row"><span>Waiting for track...</span></div>`;
+      updateFipLyricsToggleLabel();
+      scrollExpandedIntoView(document.getElementById("fip-lyrics-card"));
+    }
+  };
+
+  if (lyricsModeSelect) {
+    lyricsModeSelect.value = fipLyricsSearchMode;
+    lyricsModeSelect.addEventListener("change", () => {
+      fipLyricsSearchMode = lyricsModeSelect.value === "always" ? "always" : "chanson";
+      chrome.storage.local.set({ fipLyricsSearchMode });
+      refreshFipLive();
+    });
+  }
+
+  if (translateToggle) {
+    translateToggle.checked = fipLyricsTranslateEnToFr;
+    translateToggle.addEventListener("change", async (e) => {
+      fipLyricsTranslateEnToFr = e.target.checked;
+      await chrome.storage.local.set({ fipLyricsTranslateEnToFr });
+      await applyCurrentLyricsTranslationAndRender();
+    });
+  }
 
   if (autoScrollToggle) {
     autoScrollToggle.checked = fipLyricsAutoScroll;
@@ -1071,35 +1398,261 @@ function setupFipLyricsControls() {
   }
   updateFipLyricsOffsetLabel();
 
+  if (minus3Btn) {
+    minus3Btn.addEventListener("click", () => {
+      setFipLyricsOffset(fipLyricsOffsetSec - 3);
+    });
+  }
   if (minusBtn) {
     minusBtn.addEventListener("click", () => {
-      fipLyricsOffsetSec = Math.max(-30, fipLyricsOffsetSec - 1);
-      updateFipLyricsOffsetLabel();
-      chrome.storage.local.set({ fipLyricsOffsetSec });
-      updateFipLyricsHighlight();
+      setFipLyricsOffset(fipLyricsOffsetSec - 1);
+    });
+  }
+  if (offsetResetBtn) {
+    offsetResetBtn.addEventListener("click", () => {
+      setFipLyricsOffset(0);
     });
   }
   if (plusBtn) {
     plusBtn.addEventListener("click", () => {
-      fipLyricsOffsetSec = Math.min(30, fipLyricsOffsetSec + 1);
-      updateFipLyricsOffsetLabel();
-      chrome.storage.local.set({ fipLyricsOffsetSec });
-      updateFipLyricsHighlight();
+      setFipLyricsOffset(fipLyricsOffsetSec + 1);
     });
   }
-  if (closeBtn) {
-    closeBtn.addEventListener("click", closeFipLyricsCard);
+  if (plus3Btn) {
+    plus3Btn.addEventListener("click", () => {
+      setFipLyricsOffset(fipLyricsOffsetSec + 3);
+    });
   }
-  if (lyricsBtn) {
-    lyricsBtn.addEventListener("click", () => {
-      const card = document.getElementById("fip-lyrics-card");
-      if (card && !card.classList.contains("d-none")) {
-        closeFipLyricsCard();
-      } else if (currentFipTrack) {
-        openFipLyricsForTrack(currentFipTrack);
+  if (popoutBtn) {
+    popoutBtn.addEventListener("click", openLyricsPopoutWindow);
+  }
+  if (pinBtn) {
+    pinBtn.addEventListener("click", openPinnedLyricsCopyWindow);
+  }
+  if (collapseBtn) {
+    collapseBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleLyricsCollapse();
+    });
+  }
+  if (lyricsHeader) {
+    lyricsHeader.addEventListener("click", (e) => {
+      if (e.target.closest("#fip-lyrics-mode-select") || e.target.closest("label[for='fip-lyrics-mode-select']") || e.target.closest("#fip-lyrics-collapse-btn")) {
+        return;
       }
+      toggleLyricsCollapse();
     });
   }
+  updateFipLyricsToggleLabel();
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local") return;
+    if (changes.fipLyricsOffsetSec) {
+      fipLyricsOffsetSec = Number(changes.fipLyricsOffsetSec.newValue) || 0;
+      updateFipLyricsOffsetLabel();
+      updateFipLyricsHighlight();
+    }
+    if (changes.fipLyricsAutoScroll) {
+      fipLyricsAutoScroll = changes.fipLyricsAutoScroll.newValue !== false;
+      if (autoScrollToggle) autoScrollToggle.checked = fipLyricsAutoScroll;
+    }
+    if (changes.fipLyricsTranslateEnToFr) {
+      fipLyricsTranslateEnToFr = Boolean(changes.fipLyricsTranslateEnToFr.newValue);
+      if (translateToggle) translateToggle.checked = fipLyricsTranslateEnToFr;
+      applyCurrentLyricsTranslationAndRender();
+    }
+  });
+}
+
+function isLikelyEnglishLyrics(fullText) {
+  if (!fullText || fullText.length < 25) return false;
+  const words = fullText.toLowerCase().match(/[a-z']+/g) || [];
+  if (words.length < 6) return false;
+
+  const enStop = new Set([
+    "the", "and", "you", "your", "i", "i'm", "i'll", "don't", "can't", "won't",
+    "that", "this", "with", "from", "have", "what", "when", "where", "they",
+    "love", "like", "know", "just", "all", "are", "was", "were", "for", "not",
+    "but", "out", "my", "me", "we", "our", "she", "he", "his", "her", "there"
+  ]);
+  const frStop = new Set([
+    "le", "la", "les", "des", "une", "que", "qui", "dans", "pour", "pas", "plus",
+    "avec", "sur", "tout", "mais", "nous", "vous", "ils", "elles", "sont", "est",
+    "mon", "ton", "son", "mes", "tes", "ses", "cette", "ces", "rien", "toujours",
+    "jamais", "quand", "sans", "comme", "moi", "toi", "lui", "etre", "avoir"
+  ]);
+
+  let enCount = 0;
+  let frCount = 0;
+  for (const w of words) {
+    if (enStop.has(w)) enCount++;
+    if (frStop.has(w)) frCount++;
+  }
+  return enCount >= 4 && enCount > frCount * 1.6;
+}
+
+async function saveFipTransCacheEntry(trackKey, translations) {
+  if (!trackKey || !Array.isArray(translations)) return;
+  const res = await chrome.storage.local.get({ fipLyricsTransCache: {} });
+  const cache = res.fipLyricsTransCache || {};
+  cache[trackKey] = { translations, ts: Date.now() };
+  const keys = Object.keys(cache);
+  if (keys.length > FIP_TRANS_CACHE_LIMIT) {
+    keys.sort((a, b) => (cache[a].ts || 0) - (cache[b].ts || 0));
+    keys.slice(0, keys.length - FIP_TRANS_CACHE_LIMIT).forEach((k) => delete cache[k]);
+  }
+  await chrome.storage.local.set({ fipLyricsTransCache: cache });
+}
+
+async function translateLyricsLinesToFrench(trackKey, lineTexts) {
+  if (!Array.isArray(lineTexts) || lineTexts.length === 0) return [];
+  const res = await chrome.storage.local.get({
+    fipLyricsTransCache: {},
+    geminiApiKey: "",
+    fipFastGeminiModel: "",
+    lastWorkingGeminiModel: ""
+  });
+  const cached = res.fipLyricsTransCache && res.fipLyricsTransCache[trackKey];
+  if (cached && Array.isArray(cached.translations) && cached.translations.length === lineTexts.length) {
+    return cached.translations;
+  }
+
+  const apiKey = (res.geminiApiKey || "").trim();
+  if (!apiKey) return [];
+
+  const cleanModel = (res.fipFastGeminiModel || res.lastWorkingGeminiModel || "gemini-2.5-flash-lite").replace(/^models\//, "");
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${apiKey}`;
+
+  const prompt = [
+    "Translate each English song lyric line into natural French.",
+    `Return ONLY a JSON array of strings with EXACTLY ${lineTexts.length} items, keeping the same order and leaving empty or symbol-only lines (like "\u266a") unchanged.`,
+    "Input JSON array:",
+    JSON.stringify(lineTexts)
+  ].join("\n");
+
+  const generationConfig = {
+    responseMimeType: "application/json",
+    temperature: 0.1,
+    maxOutputTokens: Math.min(4096, Math.max(512, lineTexts.length * 40))
+  };
+  if (cleanModel.includes("2.5") && cleanModel.includes("flash")) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig
+      })
+    });
+    if (!resp.ok) return [];
+    const json = await resp.json();
+    const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!rawText) return [];
+    const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/, "").trim();
+    const parsed = JSON.parse(cleaned);
+    if (Array.isArray(parsed) && parsed.length === lineTexts.length) {
+      await saveFipTransCacheEntry(trackKey, parsed);
+      return parsed;
+    }
+  } catch (err) {
+    console.warn("[FIP Lyrics] Translation error:", err);
+  } finally {
+    clearTimeout(timer);
+  }
+  return [];
+}
+
+function buildInlineLyricLineEl(origText, frText, showBilingual) {
+  const div = document.createElement("div");
+  if (showBilingual && frText !== null && frText !== undefined) {
+    div.className = "fip-lyric-line bilingual";
+    const origSpan = document.createElement("span");
+    origSpan.className = "fip-lyric-orig";
+    origSpan.textContent = origText || "\u266a";
+    const frSpan = document.createElement("span");
+    frSpan.className = "fip-lyric-fr";
+    frSpan.textContent = frText || "";
+    div.appendChild(origSpan);
+    div.appendChild(frSpan);
+  } else {
+    div.className = "fip-lyric-line";
+    div.textContent = origText || " ";
+  }
+  return div;
+}
+
+function renderInlineLyricsFromState(state) {
+  const bodyEl = document.getElementById("fip-lyrics-body");
+  const modeBadge = document.getElementById("fip-lyrics-mode-badge");
+  const syncControls = document.getElementById("fip-lyrics-sync-controls");
+  const autoScrollWrap = document.getElementById("fip-lyrics-autoscroll-wrap");
+  const translateWrap = document.getElementById("fip-lyrics-translate-wrap");
+  if (!bodyEl || !state) return;
+
+  stopFipLyricsSync();
+  fipLyricsParsedLines = [];
+  fipLyricsActiveIndex = -1;
+
+  if (translateWrap) translateWrap.classList.toggle("d-none", !state.isEnglish);
+  const translations = Array.isArray(state.translations) ? state.translations : [];
+  const showBilingual = state.isEnglish && fipLyricsTranslateEnToFr && translations.length > 0;
+  const suffix = showBilingual ? " · EN\u2192FR" : "";
+  if (modeBadge) modeBadge.textContent = `${state.modeLabel}${suffix}`;
+
+  bodyEl.innerHTML = "";
+  if (state.isSynced) {
+    fipLyricsParsedLines = state.syncedLines;
+    if (syncControls) syncControls.classList.remove("d-none");
+    if (autoScrollWrap) autoScrollWrap.classList.remove("d-none");
+    state.syncedLines.forEach((line, idx) => {
+      bodyEl.appendChild(buildInlineLyricLineEl(line.text, translations[idx], showBilingual));
+    });
+    updateFipLyricsHighlight();
+    fipLyricsSyncInterval = setInterval(updateFipLyricsHighlight, 300);
+  } else {
+    if (syncControls) syncControls.classList.add("d-none");
+    if (autoScrollWrap) autoScrollWrap.classList.add("d-none");
+    state.plainLines.forEach((line, idx) => {
+      bodyEl.appendChild(buildInlineLyricLineEl(line, translations[idx], showBilingual));
+    });
+  }
+
+  chrome.storage.local.set({
+    fipPopoutLyricsState: {
+      title: state.track.title || "Lyrics",
+      artist: state.track.artist || "",
+      modeLabel: `${state.modeLabel}${suffix}`,
+      trackStartTs: state.isSynced ? fipLyricsTrackStartTs : 0,
+      syncedLines: state.isSynced ? state.syncedLines : [],
+      plainText: state.isSynced ? "" : state.plainLines.join("\n"),
+      isEnglish: state.isEnglish,
+      translations: state.isEnglish ? translations : []
+    }
+  });
+}
+
+async function applyCurrentLyricsTranslationAndRender() {
+  if (!fipLastLyricsRenderData) return;
+  const state = fipLastLyricsRenderData;
+  const modeBadge = document.getElementById("fip-lyrics-mode-badge");
+
+  if (state.isEnglish && fipLyricsTranslateEnToFr && (!state.translations || state.translations.length === 0)) {
+    if (modeBadge) modeBadge.textContent = "Translating EN\u2192FR...";
+    const sourceLines = state.isSynced
+      ? state.syncedLines.map((l) => l.text)
+      : state.plainLines;
+    const trackKey = getFipTrackCacheKey(state.track.artist, state.track.title);
+    state.translations = await translateLyricsLinesToFrench(trackKey, sourceLines);
+    if (fipLastLyricsRenderData !== state) return;
+  }
+  renderInlineLyricsFromState(state);
 }
 
 function parseLrcLyrics(lrcText) {
@@ -1242,26 +1795,47 @@ function updateFipLyricsHighlight() {
   }
 }
 
-async function openFipLyricsForTrack(track) {
-  const card = document.getElementById("fip-lyrics-card");
+async function openFipLyricsForTrack(track, options = {}) {
+  const shouldScroll = Boolean(options && options.scrollIntoView);
+  const collapseBody = document.getElementById("fip-lyrics-collapse-body");
+  const toolbar = document.getElementById("fip-lyrics-toolbar");
   const bodyEl = document.getElementById("fip-lyrics-body");
   const modeBadge = document.getElementById("fip-lyrics-mode-badge");
   const syncControls = document.getElementById("fip-lyrics-sync-controls");
   const autoScrollWrap = document.getElementById("fip-lyrics-autoscroll-wrap");
-  if (!card || !bodyEl) return;
+  if (!collapseBody || !bodyEl) return;
 
   stopFipLyricsSync();
   fipLyricsParsedLines = [];
   fipLyricsActiveIndex = -1;
+  const nextTrackKey = getFipTrackCacheKey(track.artist, track.title);
+  if (nextTrackKey !== fipLyricsCurrentTrackKey) {
+    setFipLyricsOffset(0);
+  }
   fipLyricsTrackStartTs = Number(track.start) || 0;
-  fipLyricsCurrentTrackKey = getFipTrackCacheKey(track.artist, track.title);
+  fipLyricsCurrentTrackKey = nextTrackKey;
 
-  card.classList.remove("d-none");
+  collapseBody.classList.remove("d-none");
+  const popoutBtn = document.getElementById("fip-lyrics-popout-btn");
+  const pinBtn = document.getElementById("fip-lyrics-pin-btn");
+  const translateWrap = document.getElementById("fip-lyrics-translate-wrap");
+  fipLastLyricsRenderData = null;
   updateFipLyricsToggleLabel();
-  if (modeBadge) modeBadge.textContent = "Searching...";
+  if (modeBadge) {
+    modeBadge.classList.remove("d-none");
+    modeBadge.textContent = "Searching...";
+  }
+  if (toolbar) toolbar.classList.add("d-none");
   if (syncControls) syncControls.classList.add("d-none");
   if (autoScrollWrap) autoScrollWrap.classList.add("d-none");
-  bodyEl.innerHTML = `<div class="text-center text-muted py-3"><div class="spinner-border spinner-border-sm me-2"></div>Searching LRCLIB &amp; lyrics.ovh (0 tokens)...</div>`;
+  if (translateWrap) translateWrap.classList.add("d-none");
+  if (popoutBtn) popoutBtn.classList.add("d-none");
+  if (pinBtn) pinBtn.classList.add("d-none");
+  bodyEl.classList.add("fip-lyrics-compact");
+  bodyEl.innerHTML = `<div class="fip-lyrics-empty-row"><span><span class="spinner-border spinner-border-sm me-2"></span>Searching LRCLIB &amp; lyrics.ovh (0 tokens)...</span></div>`;
+  if (shouldScroll) {
+    scrollExpandedIntoView(document.getElementById("fip-lyrics-card"));
+  }
 
   const data = await fetchLyricsFromLrclib(track.artist, track.title);
   if (fipLyricsCurrentTrackKey !== getFipTrackCacheKey(track.artist, track.title)) {
@@ -1269,39 +1843,50 @@ async function openFipLyricsForTrack(track) {
   }
 
   if (!data) {
-    if (modeBadge) modeBadge.textContent = "Not found";
+    if (modeBadge) {
+      modeBadge.classList.remove("d-none");
+      modeBadge.textContent = "Not found";
+    }
+    chrome.storage.local.set({ fipPopoutLyricsState: null });
     const searchQuery = encodeURIComponent(`${track.artist || ""} ${track.title || ""} paroles lyrics`.trim());
-    bodyEl.innerHTML = `<div class="text-center text-muted py-3">Not found on LRCLIB or lyrics.ovh.<div class="mt-2"><a href="https://www.google.com/search?q=${searchQuery}" target="_blank" class="btn btn-sm fip-btn">Search lyrics on Google</a></div></div>`;
+    bodyEl.classList.add("fip-lyrics-compact");
+    bodyEl.innerHTML = `<div class="fip-lyrics-empty-row"><span>Not found on LRCLIB or lyrics.ovh.</span><a href="https://www.google.com/search?q=${searchQuery}" target="_blank" class="btn btn-sm fip-btn">Search on Google &#8599;</a></div>`;
+    if (shouldScroll) {
+      scrollExpandedIntoView(document.getElementById("fip-lyrics-card"));
+    }
     return;
   }
 
   const parsed = data.syncedLyrics ? parseLrcLyrics(data.syncedLyrics) : [];
   const sourceLabel = data.source || "LRCLIB";
-  bodyEl.innerHTML = "";
+  const isSynced = parsed.length > 0 && fipLyricsTrackStartTs > 0;
+  const plainLines = (data.plainLyrics || parsed.map((l) => l.text).join("\n")).split(/\r?\n/);
+  const sampleText = isSynced ? parsed.map((l) => l.text).join(" ") : plainLines.join(" ");
+  const isEnglish = isLikelyEnglishLyrics(sampleText);
 
-  if (parsed.length > 0 && fipLyricsTrackStartTs > 0) {
-    fipLyricsParsedLines = parsed;
-    if (modeBadge) modeBadge.textContent = `${sourceLabel} · synced`;
-    if (syncControls) syncControls.classList.remove("d-none");
-    if (autoScrollWrap) autoScrollWrap.classList.remove("d-none");
+  fipLastLyricsRenderData = {
+    track,
+    modeLabel: isSynced ? `${sourceLabel} · synced` : `${sourceLabel} · full text`,
+    isSynced,
+    isEnglish,
+    syncedLines: isSynced ? parsed : [],
+    plainLines: isSynced ? [] : plainLines,
+    translations: []
+  };
 
-    parsed.forEach((line) => {
-      const div = document.createElement("div");
-      div.className = "fip-lyric-line";
-      div.textContent = line.text;
-      bodyEl.appendChild(div);
-    });
-    updateFipLyricsHighlight();
-    fipLyricsSyncInterval = setInterval(updateFipLyricsHighlight, 300);
-  } else {
-    const plain = data.plainLyrics || parsed.map((l) => l.text).join("\n");
-    if (modeBadge) modeBadge.textContent = `${sourceLabel} · full text`;
-    plain.split(/\r?\n/).forEach((line) => {
-      const div = document.createElement("div");
-      div.className = "fip-lyric-line";
-      div.textContent = line || " ";
-      bodyEl.appendChild(div);
-    });
+  bodyEl.classList.remove("fip-lyrics-compact");
+  if (toolbar) toolbar.classList.remove("d-none");
+  if (popoutBtn) popoutBtn.classList.remove("d-none");
+  if (pinBtn) {
+    pinBtn.classList.remove("d-none");
+  }
+  renderInlineLyricsFromState(fipLastLyricsRenderData);
+  if (shouldScroll) {
+    scrollExpandedIntoView(document.getElementById("fip-lyrics-card"));
+  }
+
+  if (isEnglish && fipLyricsTranslateEnToFr) {
+    await applyCurrentLyricsTranslationAndRender();
   }
 }
 
@@ -1417,11 +2002,16 @@ async function fetchStationLiveTrack(station) {
         const pullData = await pullResp.json();
         const nowTs = Math.floor(Date.now() / 1000);
         const steps = Object.values(pullData.steps || {});
-        const songs = steps.filter((s) => s && (s.embedType === "song" || s.title));
-        let songData = songs.find((s) => s.start <= nowTs && nowTs <= s.end);
-        if (!songData && songs.length > 0) {
-          songs.sort((a, b) => (b.start || 0) - (a.start || 0));
-          songData = songs[0];
+        // Strictly prefer song steps that have already started (skip radio shows & future schedule items)
+        let songs = steps.filter((s) => s && s.embedType === "song");
+        if (songs.length === 0) {
+          songs = steps.filter((s) => s && s.title && (Number(s.start) || 0) <= nowTs && ((Number(s.end) || 0) - (Number(s.start) || 0)) < 1200);
+        }
+        const startedSongs = songs.filter((s) => (Number(s.start) || 0) <= nowTs);
+        let songData = startedSongs.find((s) => s.start <= nowTs && nowTs <= s.end);
+        if (!songData && startedSongs.length > 0) {
+          startedSongs.sort((a, b) => (b.start || 0) - (a.start || 0));
+          songData = startedSongs[0];
         }
         if (songData) {
           title = songData.title || songData.name || "";
@@ -1466,6 +2056,10 @@ async function fetchStationLiveTrack(station) {
 
       if (!cover && now.cover) {
         cover = "https://www.radiofrance.fr/pikapi/images/" + now.cover + "/400x400";
+      }
+
+      if (!start && now.startTime) {
+        start = Number(now.startTime) || 0;
       }
 
       if (!end && now.endTime) {
@@ -1559,11 +2153,24 @@ async function evaluateAntiRapForTrack(track, stationKey, seq) {
     currentFipTrack.genre = verdict.genre || "";
   }
 
-  // Auto-open and load lyrics directly whenever the genre is chanson
-  const chanson = isChansonGenre(verdict, stationKey);
-  updateFipLyricsButtonVisibility(chanson);
-  if (chanson) {
+  // Auto-open and load lyrics based on preference
+  const shouldAutoSearchLyrics = fipLyricsSearchMode === "always" || isChansonGenre(verdict, stationKey);
+  if (shouldAutoSearchLyrics) {
     openFipLyricsForTrack(track);
+  } else {
+    const currentKey = getFipTrackCacheKey(track.artist, track.title);
+    if (fipLyricsCurrentTrackKey && fipLyricsCurrentTrackKey !== currentKey) {
+      closeFipLyricsCard();
+      fipLastLyricsRenderData = null;
+      fipLyricsCurrentTrackKey = "";
+      const toolbar = document.getElementById("fip-lyrics-toolbar");
+      const modeBadge = document.getElementById("fip-lyrics-mode-badge");
+      if (toolbar) toolbar.classList.add("d-none");
+      if (modeBadge) {
+        modeBadge.textContent = "";
+        modeBadge.classList.add("d-none");
+      }
+    }
   }
 
   if (!verdict.isRap) {
@@ -1641,6 +2248,7 @@ async function evaluateAntiRapForTrack(track, stationKey, seq) {
       audioEl.pause();
       audioEl.src = "";
       setFipPlayButtonState(false);
+      setFipStoppedState(true);
       updateFipStationButtonsUI();
       setFipGenreBadge("STRIKE! 6/6 rap", "bg-danger text-white");
       const complaintEmail = buildFipComplaintEmail(skippedEntries, true);
@@ -1684,7 +2292,7 @@ async function evaluateAntiRapForTrack(track, stationKey, seq) {
   }
 }
 
-async function refreshFipLive() {
+async function refreshFipLive(isAutoPoll = false) {
   const loadingEl = document.getElementById("fip-loading");
   const loadingTextEl = document.getElementById("fip-loading-text");
   const contentEl = document.getElementById("fip-content");
@@ -1697,25 +2305,48 @@ async function refreshFipLive() {
   const station = getActiveStation();
   const seq = ++fipCheckSequence;
 
-  if (loadingTextEl) {
+  if (!isAutoPoll && loadingTextEl) {
     loadingTextEl.textContent = "Fetching live track from " + station.name + "...";
   }
 
   let track = null;
   try {
-    loadingEl.classList.remove("d-none");
-    contentEl.classList.add("opacity-50");
+    if (!isAutoPoll) {
+      loadingEl.classList.remove("d-none");
+      contentEl.classList.add("opacity-50");
+    }
 
     track = await fetchStationLiveTrack(station);
     if (seq !== fipCheckSequence) return;
 
+    const newTrackKey = getFipTrackCacheKey(track.artist, track.title);
+    const sameTrackAsBefore = (
+      isAutoPoll &&
+      newTrackKey === fipLastRenderedTrackKey &&
+      stationKey === fipLastRenderedStationKey
+    );
+
+    if (sameTrackAsBefore) {
+      // Avoid flickering, re-calling Gemini, or re-fetching lyrics during boundary fast-polling
+      scheduleNextFipCheck(track.end);
+      return;
+    }
+
+    fipLastRenderedTrackKey = newTrackKey;
+    fipLastRenderedStationKey = stationKey;
+    fipBoundaryRetryCount = 0;
     renderFipTrackUI(track, station);
   } catch (err) {
     console.warn("Could not fetch FIP live directly:", err);
-    titleEl.textContent = station.name + " Live";
-    artistEl.textContent = "Radio France";
-    albumEl.textContent = "Click refresh or open FIP website";
-    coverEl.src = "../icons/icon48.png";
+    if (!isAutoPoll) {
+      titleEl.textContent = station.name + " Live";
+      artistEl.textContent = "Radio France";
+      albumEl.textContent = "Click refresh or open FIP website";
+      coverEl.src = "../icons/icon48.png";
+    } else {
+      scheduleNextFipCheck(0);
+      return;
+    }
   } finally {
     loadingEl.classList.add("d-none");
     contentEl.classList.remove("opacity-50");
@@ -1725,6 +2356,7 @@ async function refreshFipLive() {
   if (track) {
     const newTrackKey = getFipTrackCacheKey(track.artist, track.title);
     if (fipLyricsCurrentTrackKey && newTrackKey !== fipLyricsCurrentTrackKey) {
+      setFipLyricsOffset(0);
       closeFipLyricsCard();
     }
     evaluateAntiRapForTrack(track, stationKey, seq);
@@ -2089,6 +2721,283 @@ function downloadBlob(content, filename, contentType) {
 }
 
 // 0. GLOBAL PARAMETERS MODULE
+function setupGuiTunerModule(initialCfg) {
+  const engine = window.GuiThemeEngine;
+  if (!engine) return;
+
+  const panel = document.getElementById("gui-tuner-panel");
+  const toggleBtn = document.getElementById("btn-toggle-gui-tuner");
+  const closeBtn = document.getElementById("tuner-close-btn");
+  const paramsOpenBtn = document.getElementById("params-open-tuner-btn");
+  const presetsGrid = document.getElementById("tuner-presets-grid");
+  const randomBtn = document.getElementById("tuner-random-btn");
+  const resetBtn = document.getElementById("tuner-reset-btn");
+  const fontSelect = document.getElementById("tuner-font-select");
+  const colorInputs = {
+    bg: document.getElementById("tuner-color-bg"),
+    surface: document.getElementById("tuner-color-surface"),
+    accent: document.getElementById("tuner-color-accent"),
+    text: document.getElementById("tuner-color-text"),
+    border: document.getElementById("tuner-color-border")
+  };
+  const faders = Array.from(document.querySelectorAll("#gui-tuner-panel .mixer-fader"));
+  const resetFaderBtns = Array.from(document.querySelectorAll("#gui-tuner-panel .mixer-reset-btn"));
+  const pads = Array.from(document.querySelectorAll("#gui-tuner-panel .synth-pad"));
+  const fxBurstTimers = {};
+
+  let currentCfg = engine.normalizeConfig(initialCfg || engine.DEFAULT_CONFIG);
+
+  function setPanelOpen(isOpen) {
+    if (!panel) return;
+    panel.classList.toggle("d-none", !isOpen);
+    if (toggleBtn) {
+      toggleBtn.classList.toggle("is-open", isOpen);
+      toggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    }
+  }
+
+  function formatFaderValue(key, val) {
+    if (key === "borderWidth" || key === "radius") return `${val}px`;
+    if (key === "hue") return `${val}\u00b0`;
+    if (key === "saturation") return `${val}%`;
+    return String(val);
+  }
+
+  function syncFaderUI(faderEl, value) {
+    const key = faderEl.getAttribute("data-fader");
+    const defaultVal = Number(faderEl.getAttribute("data-default"));
+    faderEl.value = String(value);
+    const readout = document.getElementById(`fader-val-${key}`);
+    if (readout) {
+      readout.textContent = formatFaderValue(key, value);
+    }
+    const resetBtnEl = resetFaderBtns.find((btn) => btn.getAttribute("data-reset-fader") === key);
+    if (resetBtnEl) {
+      resetBtnEl.classList.toggle("is-modified", Number(value) !== defaultVal);
+    }
+  }
+
+  function triggerFxBurst(className, durationMs) {
+    const root = document.documentElement;
+    if (!root) return;
+    if (fxBurstTimers[className]) {
+      clearTimeout(fxBurstTimers[className]);
+    }
+    root.classList.remove(className);
+    void root.offsetWidth;
+    root.classList.add(className);
+    fxBurstTimers[className] = setTimeout(() => {
+      root.classList.remove(className);
+      delete fxBurstTimers[className];
+    }, durationMs);
+  }
+
+  function syncControlsFromConfig(cfg) {
+    if (colorInputs.bg) colorInputs.bg.value = cfg.bg;
+    if (colorInputs.surface) colorInputs.surface.value = cfg.surface;
+    if (colorInputs.accent) colorInputs.accent.value = cfg.accent;
+    if (colorInputs.text) colorInputs.text.value = cfg.text;
+    if (colorInputs.border) colorInputs.border.value = cfg.border;
+    if (fontSelect) fontSelect.value = cfg.font;
+
+    if (presetsGrid) {
+      const presetBtns = presetsGrid.querySelectorAll(".tuner-preset-btn");
+      presetBtns.forEach((btn) => {
+        const isActive = !cfg.customColors && btn.getAttribute("data-preset") === cfg.theme;
+        btn.classList.toggle("is-active", isActive);
+      });
+    }
+
+    faders.forEach((faderEl) => {
+      const key = faderEl.getAttribute("data-fader");
+      if (key && cfg[key] !== undefined) {
+        syncFaderUI(faderEl, Number(cfg[key]));
+      }
+    });
+
+    pads.forEach((padEl) => {
+      const fxKey = padEl.getAttribute("data-fx");
+      const active = Boolean(cfg.fx && cfg.fx[fxKey]);
+      padEl.classList.toggle("is-on", active);
+      padEl.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  function applyAndSave(nextCfg, immediate) {
+    currentCfg = engine.saveGuiThemeConfig(nextCfg, Boolean(immediate));
+    syncControlsFromConfig(currentCfg);
+  }
+
+  function renderPresetButtons() {
+    if (!presetsGrid) return;
+    presetsGrid.innerHTML = "";
+    engine.THEME_PRESETS.forEach((preset) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "tuner-preset-btn";
+      btn.setAttribute("data-preset", preset.id);
+      btn.title = `Apply ${preset.name} theme`;
+
+      const swatches = document.createElement("span");
+      swatches.className = "tuner-swatches";
+      preset.swatches.forEach((hex) => {
+        const dot = document.createElement("span");
+        dot.className = "tuner-swatch-dot";
+        dot.style.backgroundColor = hex;
+        swatches.appendChild(dot);
+      });
+
+      const label = document.createElement("span");
+      label.textContent = preset.name;
+      btn.appendChild(swatches);
+      btn.appendChild(label);
+
+      btn.addEventListener("click", () => {
+        const nextCfg = engine.buildConfigFromPreset(preset.id);
+        applyAndSave(nextCfg, true);
+      });
+
+      presetsGrid.appendChild(btn);
+    });
+  }
+
+  function updateColorField(field, hexValue) {
+    const nextCfg = Object.assign({}, currentCfg, {
+      customColors: true,
+      [field]: hexValue
+    });
+    if (field === "surface") {
+      nextCfg.surfaceAlt = engine.shadeHex(hexValue, engine.isDarkColor(hexValue) ? 10 : -5);
+      nextCfg.textMuted = engine.mixHex(nextCfg.text, hexValue, 0.38);
+    } else if (field === "border") {
+      nextCfg.borderStrong = engine.shadeHex(hexValue, engine.isDarkColor(nextCfg.surface) ? 20 : -22);
+    } else if (field === "text") {
+      nextCfg.textMuted = engine.mixHex(hexValue, nextCfg.surface, 0.38);
+    }
+    applyAndSave(nextCfg, false);
+  }
+
+  function setFaderValue(faderEl, rawVal, immediate) {
+    const key = faderEl.getAttribute("data-fader");
+    const min = Number(faderEl.getAttribute("min"));
+    const max = Number(faderEl.getAttribute("max"));
+    const step = Number(faderEl.getAttribute("step")) || 1;
+    const snapped = Math.round(rawVal / step) * step;
+    const clamped = Math.min(max, Math.max(min, Math.round(snapped * 100) / 100));
+    const nextCfg = Object.assign({}, currentCfg, { [key]: clamped });
+    applyAndSave(nextCfg, immediate);
+  }
+
+  function bindFader(faderEl) {
+    const step = Number(faderEl.getAttribute("step")) || 1;
+    const defaultVal = Number(faderEl.getAttribute("data-default"));
+    const key = faderEl.getAttribute("data-fader");
+
+    faderEl.addEventListener("input", () => {
+      setFaderValue(faderEl, Number(faderEl.value), false);
+    });
+
+    faderEl.addEventListener("change", () => {
+      setFaderValue(faderEl, Number(faderEl.value), true);
+    });
+
+    faderEl.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const dir = e.deltaY < 0 ? 1 : -1;
+      setFaderValue(faderEl, Number(currentCfg[key]) + dir * step, false);
+    }, { passive: false });
+
+    faderEl.addEventListener("dblclick", () => {
+      setFaderValue(faderEl, defaultVal, true);
+    });
+  }
+
+  renderPresetButtons();
+  syncControlsFromConfig(currentCfg);
+
+  if (toggleBtn && panel) {
+    toggleBtn.addEventListener("click", () => {
+      setPanelOpen(panel.classList.contains("d-none"));
+    });
+  }
+
+  if (closeBtn) {
+    closeBtn.addEventListener("click", () => setPanelOpen(false));
+  }
+
+  if (paramsOpenBtn) {
+    paramsOpenBtn.addEventListener("click", () => {
+      if (parametersModalInstance) {
+        parametersModalInstance.hide();
+      }
+      setPanelOpen(true);
+    });
+  }
+
+  Object.keys(colorInputs).forEach((field) => {
+    const inputEl = colorInputs[field];
+    if (!inputEl) return;
+    inputEl.addEventListener("input", () => {
+      updateColorField(field, inputEl.value);
+    });
+    inputEl.addEventListener("change", () => {
+      updateColorField(field, inputEl.value);
+      engine.saveGuiThemeConfig(currentCfg, true);
+    });
+  });
+
+  if (fontSelect) {
+    fontSelect.addEventListener("change", () => {
+      const nextCfg = Object.assign({}, currentCfg, { font: fontSelect.value });
+      applyAndSave(nextCfg, true);
+    });
+  }
+
+  faders.forEach(bindFader);
+
+  resetFaderBtns.forEach((btnEl) => {
+    btnEl.addEventListener("click", () => {
+      const key = btnEl.getAttribute("data-reset-fader");
+      const faderEl = faders.find((el) => el.getAttribute("data-fader") === key);
+      if (!faderEl) return;
+      setFaderValue(faderEl, Number(faderEl.getAttribute("data-default")), true);
+    });
+  });
+
+  pads.forEach((padEl) => {
+    padEl.addEventListener("click", () => {
+      const fxKey = padEl.getAttribute("data-fx");
+      if (!fxKey) return;
+      const nextState = !Boolean(currentCfg.fx && currentCfg.fx[fxKey]);
+      const nextFx = Object.assign({}, currentCfg.fx, { [fxKey]: nextState });
+      const nextCfg = Object.assign({}, currentCfg, { fx: nextFx });
+      applyAndSave(nextCfg, true);
+      if (nextState && fxKey === "boing") {
+        triggerFxBurst("fx-boing-burst", 800);
+      } else if (nextState && fxKey === "glitch") {
+        triggerFxBurst("fx-glitch-burst", 500);
+      }
+    });
+  });
+
+  if (randomBtn) {
+    randomBtn.addEventListener("click", () => {
+      applyAndSave(engine.generateRandomConfig(), true);
+    });
+  }
+
+  if (resetBtn) {
+    resetBtn.addEventListener("click", () => {
+      applyAndSave(engine.buildConfigFromPreset("default"), true);
+    });
+  }
+
+  engine.subscribeGuiThemeChanges((updatedCfg) => {
+    currentCfg = updatedCfg;
+    syncControlsFromConfig(currentCfg);
+  });
+}
+
 function openParametersModal() {
   if (!parametersModalInstance && window.bootstrap && window.bootstrap.Modal) {
     const paramsModalEl = document.getElementById("parametersModal");
@@ -2191,6 +3100,9 @@ function setupEventsModule() {
       const isChecked = debugToggle.checked;
       chrome.storage.local.set({ showAiDebugLog: isChecked });
       toggleDebugConsoleVisibility(isChecked);
+      if (isChecked) {
+        scrollExpandedIntoView(document.getElementById("ai-debug-log-container"));
+      }
     });
   }
 
@@ -2242,6 +3154,7 @@ function setupManualDateFeature() {
       manualContainer.classList.toggle("d-none");
       if (!manualContainer.classList.contains("d-none")) {
         if (dateInput) dateInput.focus();
+        scrollExpandedIntoView(manualContainer);
       }
     });
   }
@@ -3868,9 +4781,12 @@ function setupBnfModule() {
   if (addBookmarkToggle) {
     addBookmarkToggle.addEventListener("click", () => {
       addBookmarkForm.classList.toggle("d-none");
-      if (!addBookmarkForm.classList.contains("d-none") && activeTabInfo) {
-        if (!bmUrlInput.value) bmUrlInput.value = activeTabInfo.url || "";
-        if (!bmTitleInput.value) bmTitleInput.value = activeTabInfo.title || "";
+      if (!addBookmarkForm.classList.contains("d-none")) {
+        if (activeTabInfo) {
+          if (!bmUrlInput.value) bmUrlInput.value = activeTabInfo.url || "";
+          if (!bmTitleInput.value) bmTitleInput.value = activeTabInfo.title || "";
+        }
+        scrollExpandedIntoView(addBookmarkForm);
       }
     });
   }
