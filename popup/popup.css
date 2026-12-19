@@ -160,92 +160,371 @@ body.standalone-window .app-container {
   background-color: #eff6ff;
 }
 
-/* FIP Station Selector Pills */
-.fip-station-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+/* FIP Live: Playful Retro Boombox / Cassette-Deck Theme */
+#tab-fip {
+  --bb-shell: #f4ede0;
+  --bb-paper: #fffdf6;
+  --bb-key: #fffaf0;
+  --bb-key-hover: #fff1d6;
+  --bb-ink: #2b2623;
+  --bb-muted: #6e645b;
+  --bb-line: #3d352e;
+  --bb-coral: #ff5a5f;
+  --bb-coral-dark: #c93b40;
+  --bb-teal: #1b998b;
+  --bb-teal-dark: #116e63;
+  --bb-mustard: #f4b942;
+  --bb-mustard-dark: #c28e1e;
+  --bb-berry: #d6336c;
+  --bb-berry-dark: #9c1f4b;
+  color: var(--bb-ink);
+}
+
+#tab-fip .fip-card {
+  background-color: var(--bb-paper);
+  border: 2px solid var(--bb-line);
+  border-radius: 14px;
+  box-shadow: 3px 3px 0 rgba(61, 53, 46, 0.16);
+  overflow: hidden;
+}
+
+/* Classic TDK / Maxell cassette-label multi-color stripe */
+#tab-fip .fip-cassette-stripe {
+  height: 7px;
+  background: linear-gradient(90deg,
+    #ff5a5f 0%, #ff5a5f 25%,
+    #f4b942 25%, #f4b942 50%,
+    #1b998b 50%, #1b998b 75%,
+    #d6336c 75%, #d6336c 100%
+  );
+  border-bottom: 2px solid var(--bb-line);
+}
+
+#tab-fip .fip-card-header {
+  background-color: var(--bb-shell);
+  border-bottom: 2px solid var(--bb-line);
+  color: var(--bb-ink);
+}
+
+#tab-fip .fip-divider {
+  border-color: #d8cebe !important;
+  border-style: dashed !important;
+}
+
+#tab-fip .fip-label {
+  color: var(--bb-line);
+  font-weight: 800;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Boombox Mechanical Transport Keys (Play / Stop / Refresh) */
+#tab-fip .fip-transport-bar {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
+  padding: 4px;
+  background-color: #e6dccb;
+  border: 2px solid var(--bb-line);
+  border-radius: 10px;
+  box-shadow: inset 0 2px 3px rgba(61, 53, 46, 0.18);
+}
+
+#tab-fip .fip-deck-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  border: 2px solid var(--bb-line);
+  border-radius: 7px;
+  background-color: var(--bb-key);
+  color: var(--bb-ink);
+  box-shadow: 0 3px 0 var(--bb-line);
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.14s ease;
+  user-select: none;
+}
+
+#tab-fip .fip-deck-key:hover {
+  background-color: var(--bb-key-hover);
+}
+
+#tab-fip .fip-deck-key:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--bb-line);
+}
+
+#tab-fip .fip-deck-key .fip-key-icon {
+  font-size: 0.88rem;
+  line-height: 1;
+}
+
+/* Play key: punchy retro teal */
+#tab-fip .fip-btn-play {
+  background-color: var(--bb-teal);
+  color: #ffffff;
+  border-color: var(--bb-line);
+  box-shadow: 0 3px 0 var(--bb-teal-dark);
+}
+
+#tab-fip .fip-btn-play:hover {
+  background-color: #21ab9c;
+  color: #ffffff;
+}
+
+/* Stop key: classic boombox STOP coral-red, physically pressed slightly */
+#tab-fip .fip-btn-stop {
+  background-color: var(--bb-coral);
+  color: #ffffff;
+  border-color: var(--bb-line);
+  box-shadow: 0 2px 0 var(--bb-coral-dark);
+  transform: translateY(1px);
+}
+
+#tab-fip .fip-btn-stop:hover {
+  background-color: #ff6e72;
+  color: #ffffff;
+}
+
+#tab-fip .fip-deck-key-icon-only {
+  width: 32px;
+  padding: 0;
+}
+
+/* Compact Cassette-Preset Station Radio Keys */
+.fip-tuner-deck {
+  padding: 2px 0 0;
+}
+
+.fip-station-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.fip-radio-input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .fip-station-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
-  padding: 5px 8px;
+  padding: 5px 11px;
   font-size: 0.76rem;
-  font-weight: 600;
-  color: #334155;
-  background-color: #f8fafc;
-  border: 1px solid #cbd5e1;
-  border-radius: 999px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--bb-ink);
+  background-color: var(--bb-shell);
+  border: 2px solid var(--bb-line);
+  border-radius: 8px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.14s ease, color 0.14s ease;
+  box-shadow: 0 3px 0 var(--bb-line);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  margin: 0;
+  user-select: none;
 }
 
 .fip-station-btn:hover {
-  background-color: #eef2ff;
-  border-color: #818cf8;
-  color: #312e81;
+  background-color: var(--bb-key-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 var(--bb-line);
 }
 
-.fip-station-btn.active {
-  background-color: var(--primary-color);
-  border-color: var(--primary-color);
-  color: #ffffff;
-  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.28);
-}
-
-.fip-station-btn.previewing {
-  background-color: #fef3c7;
-  border-color: #f59e0b;
-  color: #92400e;
-}
-
-.fip-live-dot {
-  width: 6px;
-  height: 6px;
+.fip-station-btn .fip-led {
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background-color: transparent;
+  border: 1.5px solid var(--bb-line);
+  background-color: #d8cebe;
   flex-shrink: 0;
+  transition: background-color 0.15s ease;
 }
 
-.fip-station-btn.active.is-playing .fip-live-dot {
-  background-color: #4ade80;
-  box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.35);
-  animation: fip-pulse 1.4s ease-in-out infinite;
+/* Station checked: physically latched down, cheerful mustard/berry highlight */
+.fip-radio-input:checked + .fip-station-btn,
+.fip-station-btn.active {
+  transform: translateY(2px);
+  background-color: var(--bb-berry);
+  color: #ffffff;
+  box-shadow: 0 1px 0 var(--bb-berry-dark);
 }
 
-@keyframes fip-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
+.fip-radio-input:checked + .fip-station-btn .fip-led,
+.fip-station-btn.active .fip-led {
+  background-color: var(--bb-mustard);
+  border-color: #ffffff;
 }
 
-/* FIP Synced Lyrics Viewer */
+/* Live playing pulse */
+.fip-station-btn.active.is-playing .fip-led {
+  background-color: #6ee7b7;
+  border-color: #ffffff;
+  animation: fip-led-pulse 1.2s ease-in-out infinite;
+}
+
+/* Previewing offending station */
+.fip-station-btn.previewing {
+  transform: translateY(2px);
+  background-color: var(--bb-mustard);
+  color: var(--bb-ink);
+  box-shadow: 0 1px 0 var(--bb-mustard-dark);
+}
+
+.fip-station-btn.previewing .fip-led {
+  background-color: var(--bb-coral);
+  animation: fip-led-pulse 0.65s ease-in-out infinite;
+}
+
+.fip-radio-input:focus-visible + .fip-station-btn {
+  outline: 2px dashed var(--bb-berry);
+  outline-offset: 2px;
+}
+
+@keyframes fip-led-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
+}
+
+/* Secondary sticker buttons inside FIP tab (links, lyrics toggle, add to library) */
+#tab-fip .fip-btn {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 8px;
+  border: 1.5px solid var(--bb-line);
+  background-color: var(--bb-shell);
+  color: var(--bb-ink);
+  box-shadow: 0 2px 0 rgba(61, 53, 46, 0.25);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.14s ease;
+  text-decoration: none;
+}
+
+#tab-fip .fip-btn:hover {
+  background-color: var(--bb-key-hover);
+  color: var(--bb-ink);
+}
+
+#tab-fip .fip-btn:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+#tab-fip .fip-btn-primary {
+  background-color: var(--bb-mustard);
+  color: var(--bb-ink);
+  border-color: var(--bb-line);
+  box-shadow: 0 2px 0 var(--bb-line);
+}
+
+#tab-fip .fip-btn-primary:hover {
+  background-color: #f8c659;
+  color: var(--bb-ink);
+}
+
+/* Cassette-window cover frame */
+#tab-fip .fip-cover-img {
+  border: 2px solid var(--bb-line);
+  border-radius: 8px;
+  box-shadow: 2px 2px 0 rgba(61, 53, 46, 0.2);
+  background-color: #e6dccb;
+}
+
+/* Inputs & switches */
+#tab-fip .form-control-sm {
+  background-color: #ffffff;
+  border: 1.5px solid #bfb3a2;
+  border-radius: 8px;
+}
+
+#tab-fip .form-control-sm:focus {
+  border-color: var(--bb-berry);
+  box-shadow: 0 0 0 0.15rem rgba(214, 51, 108, 0.18);
+}
+
+#tab-fip #fip-antirap-toggle:checked {
+  background-color: #e03131;
+  border-color: #2b2623;
+}
+
+/* First-aid / Emergency Safety Switch for Auto-skip Rap */
+#tab-fip .fip-safety-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px 3px 6px;
+  background-color: #fff1f2;
+  border: 2px solid #c92a2a;
+  border-radius: 999px;
+  box-shadow: 0 2px 0 rgba(201, 42, 42, 0.25);
+  cursor: help;
+}
+
+#tab-fip .fip-safety-cross {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: #e03131;
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 0.85rem;
+  line-height: 1;
+  flex-shrink: 0;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.2);
+}
+
+#tab-fip .fip-safety-box label {
+  color: #9b1c1c;
+  font-weight: 800;
+  font-size: 0.74rem;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+/* Retro notepad lyrics sheet */
 .fip-lyrics-box {
   max-height: 280px;
   overflow-y: auto;
   scroll-behavior: smooth;
-  line-height: 1.55;
-  background-color: #f8fafc;
+  line-height: 1.65;
+  background-color: #fffcf2;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 26px,
+    rgba(210, 198, 178, 0.35) 27px
+  );
+  border: 1.5px solid var(--bb-line);
+  border-radius: 8px;
 }
 
 .fip-lyric-line {
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 6px;
-  color: #475569;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  color: #463e37;
+  transition: background-color 0.18s ease, color 0.18s ease;
 }
 
 .fip-lyric-line.active {
-  background-color: #e0e7ff;
-  color: #312e81;
-  font-weight: 700;
+  background-color: #ffdf8c;
+  color: #2b2623;
+  font-weight: 800;
+  border-left: 3px solid var(--bb-coral);
 }
 
 .fip-lyric-line.past {
-  color: #94a3b8;
+  color: #9b8f82;
 }

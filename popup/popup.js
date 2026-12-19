@@ -148,10 +148,10 @@ async function initStandaloneWindowMode() {
       });
     }
   } else {
-    const settings = await chrome.storage.local.get({ alwaysOpenAsWindow: false });
+    const settings = await chrome.storage.local.get({ alwaysOpenAsWindow: true });
     if (settings.alwaysOpenAsWindow) {
       await openStandaloneWindow();
-      return;
+      return false;
     }
 
     if (popoutBtn) {
@@ -160,7 +160,7 @@ async function initStandaloneWindowMode() {
   }
 
   if (chkAlwaysWindow) {
-    const settings = await chrome.storage.local.get({ alwaysOpenAsWindow: false });
+    const settings = await chrome.storage.local.get({ alwaysOpenAsWindow: true });
     chkAlwaysWindow.checked = Boolean(settings.alwaysOpenAsWindow);
     chkAlwaysWindow.addEventListener('change', async (e) => {
       await chrome.storage.local.set({ alwaysOpenAsWindow: e.target.checked });
@@ -179,6 +179,7 @@ async function initStandaloneWindowMode() {
       window.close();
     }
   });
+  return true;
 }
 
 async function openStandaloneWindow() {
@@ -192,7 +193,8 @@ async function openStandaloneWindow() {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
-  await initStandaloneWindowMode();
+  const shouldContinue = await initStandaloneWindowMode();
+  if (!shouldContinue) return;
   setupNavigation();
   setupStarRatingListeners();
   await setupFipModule();
@@ -427,8 +429,13 @@ function renderStarDisplay(rating) {
 // 1. FIP LIVE MODULE
 function updateFipStationButtonsUI() {
   const buttons = document.querySelectorAll("#fip-station-selector .fip-station-btn");
+  const radios = document.querySelectorAll("#fip-station-selector .fip-radio-input");
   const audioEl = document.getElementById("fip-audio-element");
   const isPlaying = Boolean(audioEl && !audioEl.paused);
+
+  radios.forEach((radio) => {
+    radio.checked = radio.value === currentStationKey;
+  });
 
   buttons.forEach((btn) => {
     const key = btn.getAttribute("data-station");
@@ -456,6 +463,22 @@ function updateFipPreviewButtonsUI() {
   });
 }
 
+function setFipPlayButtonState(isPlaying) {
+  const playBtn = document.getElementById("fip-play-btn");
+  if (!playBtn) return;
+  if (isPlaying) {
+    playBtn.innerHTML = `<span class="fip-key-icon">&#9632;</span><span class="fip-key-label">Stop</span>`;
+    playBtn.setAttribute("aria-label", "Stop");
+    playBtn.classList.remove("fip-btn-play");
+    playBtn.classList.add("fip-btn-stop");
+  } else {
+    playBtn.innerHTML = `<span class="fip-key-icon">&#9654;</span><span class="fip-key-label">Play</span>`;
+    playBtn.setAttribute("aria-label", "Play");
+    playBtn.classList.remove("fip-btn-stop");
+    playBtn.classList.add("fip-btn-play");
+  }
+}
+
 function stopFipPreview(restoreAudio = true) {
   if (fipPreviewInterval) {
     clearInterval(fipPreviewInterval);
@@ -469,23 +492,16 @@ function stopFipPreview(restoreAudio = true) {
 
   if (hadPreview && restoreAudio) {
     const audioEl = document.getElementById("fip-audio-element");
-    const playBtn = document.getElementById("fip-play-btn");
     const station = getActiveStation();
     if (audioEl) {
       if (wasPlaying) {
         audioEl.src = station.streamUrl;
         audioEl.play().catch((err) => console.warn("Audio restore play error:", err));
-        if (playBtn) {
-          playBtn.textContent = "Stop";
-          playBtn.classList.replace("btn-outline-primary", "btn-danger");
-        }
+        setFipPlayButtonState(true);
       } else {
         audioEl.pause();
         audioEl.src = "";
-        if (playBtn) {
-          playBtn.textContent = "Play";
-          playBtn.classList.replace("btn-danger", "btn-outline-primary");
-        }
+        setFipPlayButtonState(false);
       }
     }
   }
@@ -515,10 +531,7 @@ function toggleFipPreview(stationKey) {
 
   audioEl.src = targetStation.streamUrl;
   audioEl.play().catch((err) => console.warn("Audio preview play error:", err));
-  if (playBtn) {
-    playBtn.textContent = "Stop";
-    playBtn.classList.replace("btn-outline-primary", "btn-danger");
-  }
+  setFipPlayButtonState(true);
 
   updateFipPreviewButtonsUI();
   updateFipStationButtonsUI();
@@ -534,7 +547,7 @@ function toggleFipPreview(stationKey) {
 }
 
 async function setupFipModule() {
-  const stationButtons = document.querySelectorAll("#fip-station-selector .fip-station-btn");
+  const stationRadios = document.querySelectorAll("#fip-station-selector .fip-radio-input");
   const refreshBtn = document.getElementById("fip-refresh-btn");
   const saveBtn = document.getElementById("fip-save-library-btn");
   const playBtn = document.getElementById("fip-play-btn");
@@ -543,6 +556,7 @@ async function setupFipModule() {
   const antiRapDismissBtn = document.getElementById("fip-antirap-dismiss-btn");
   const antiRapWhitelistBtn = document.getElementById("fip-antirap-whitelist-btn");
   const antiRapParamsBtn = document.getElementById("fip-antirap-params-btn");
+  const antiRapCopyEmailBtn = document.getElementById("fip-antirap-copy-email-btn");
 
   // Load saved station and anti-rap preferences
   const savedFipRes = await chrome.storage.local.get({
@@ -595,6 +609,24 @@ async function setupFipModule() {
     antiRapParamsBtn.addEventListener("click", openParametersModal);
   }
 
+  if (antiRapCopyEmailBtn) {
+    antiRapCopyEmailBtn.addEventListener("click", async () => {
+      const emailEl = document.getElementById("fip-antirap-email-text");
+      if (!emailEl || !emailEl.value) return;
+      try {
+        await navigator.clipboard.writeText(emailEl.value);
+      } catch (err) {
+        emailEl.select();
+        document.execCommand("copy");
+      }
+      const prevText = antiRapCopyEmailBtn.textContent;
+      antiRapCopyEmailBtn.textContent = "Copied!";
+      setTimeout(() => {
+        antiRapCopyEmailBtn.textContent = prevText;
+      }, 2000);
+    });
+  }
+
   if (antiRapWhitelistBtn) {
     antiRapWhitelistBtn.addEventListener("click", async () => {
       if (!fipLastSkippedTrack) return;
@@ -628,9 +660,10 @@ async function setupFipModule() {
     });
   }
 
-  stationButtons.forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const selectedKey = btn.getAttribute("data-station");
+  stationRadios.forEach((radio) => {
+    radio.addEventListener("change", async () => {
+      if (!radio.checked) return;
+      const selectedKey = radio.value;
       if (!selectedKey || !FIP_STATIONS[selectedKey]) return;
       const shouldPlay = Boolean(fipPreviewStationKey ? fipPreviewWasPlaying : (audioEl && !audioEl.paused));
       stopFipPreview(false);
@@ -645,13 +678,9 @@ async function setupFipModule() {
       if (audioEl && shouldPlay) {
         audioEl.src = station.streamUrl;
         audioEl.play().catch((err) => console.warn("Audio stream play error:", err));
-        if (playBtn) {
-          playBtn.textContent = "Stop";
-          playBtn.classList.replace("btn-outline-primary", "btn-danger");
-        }
-      } else if (playBtn) {
-        playBtn.textContent = "Play";
-        playBtn.classList.replace("btn-danger", "btn-outline-primary");
+        setFipPlayButtonState(true);
+      } else {
+        setFipPlayButtonState(false);
       }
       updateFipStationButtonsUI();
       await refreshFipLive();
@@ -663,15 +692,14 @@ async function setupFipModule() {
   }
 
   if (playBtn && audioEl) {
-    playBtn.textContent = "Play";
+    setFipPlayButtonState(false);
 
     playBtn.addEventListener("click", async () => {
       if (fipPreviewStationKey) {
         stopFipPreview(false);
         audioEl.pause();
         audioEl.src = "";
-        playBtn.textContent = "Play";
-        playBtn.classList.replace("btn-danger", "btn-outline-primary");
+        setFipPlayButtonState(false);
         updateFipStationButtonsUI();
         return;
       }
@@ -680,8 +708,7 @@ async function setupFipModule() {
       if (audioEl.paused) {
         audioEl.src = station.streamUrl;
         audioEl.play().catch((err) => console.warn("Audio stream play error:", err));
-        playBtn.textContent = "Stop";
-        playBtn.classList.replace("btn-outline-primary", "btn-danger");
+        setFipPlayButtonState(true);
         updateFipStationButtonsUI();
         if (fipAntiRapEnabled) {
           await refreshFipLive();
@@ -689,8 +716,7 @@ async function setupFipModule() {
       } else {
         audioEl.pause();
         audioEl.src = "";
-        playBtn.textContent = "Play";
-        playBtn.classList.replace("btn-danger", "btn-outline-primary");
+        setFipPlayButtonState(false);
         clearFipAutoCheckTimer();
         updateFipStationButtonsUI();
       }
@@ -716,12 +742,16 @@ async function setupFipModule() {
         tags.push(currentFipTrack.stationTag);
       }
 
+      const genreEl = document.getElementById("fip-input-genre");
+      const genre = genreEl ? genreEl.value.trim() : "";
+
       const trackToSave = {
         id: "trk_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
         title: currentFipTrack.title || "Unknown Title",
         artist: currentFipTrack.artist || "Unknown Artist",
         album: currentFipTrack.album || "",
         year: currentFipTrack.year || "",
+        genre: genre,
         origin: currentFipTrack.origin || "FIP",
         tags: tags,
         rating: rating,
@@ -751,8 +781,17 @@ function clearFipAutoCheckTimer() {
 }
 
 function isFipAntiRapMonitoredStation(stationKey) {
-  return stationKey === "fip" || stationKey === "fip_nouveautes";
+  return Boolean(FIP_STATIONS[stationKey]);
 }
+
+const FIP_STATION_ORDER = [
+  "fip",
+  "fip_nouveautes",
+  "fip_cultes",
+  "fip_sacre_francais",
+  "fip_jazz",
+  "fip_monde"
+];
 
 function getFipTrackCacheKey(artist, title) {
   return `${(artist || "").trim().toLowerCase()}::${(title || "").trim().toLowerCase()}`;
@@ -778,13 +817,47 @@ function setFipGenreBadge(text, extraClass = "bg-light text-secondary border", t
   badge.title = tooltip;
 }
 
-function showFipAntiRapAlert(alertClass, emoji, message, showWhitelistBtn = false, showParamsBtn = false, previewStationKeys = []) {
+function buildFipComplaintEmail(skippedEntries, isStrike, safeStationName = "") {
+  const now = new Date();
+  const dateStr = now.toLocaleDateString("fr-FR", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric"
+  });
+  const timeStr = now.toLocaleTimeString("fr-FR", {
+    hour: "2-digit",
+    minute: "2-digit"
+  }).replace(":", "h");
+
+  const stationLines = skippedEntries
+    .map((entry) => `- ${entry.stationName} : "${entry.trackLabel}"`)
+    .join("\n");
+
+  const subject = isStrike
+    ? `Objet : Avis de sinistre musical total sur FIP (STRIKE ${skippedEntries.length}/6 !)`
+    : `Objet : Petit signalement d'un auditeur fidele (${skippedEntries.length} chaines touchees)`;
+
+  const intro = isStrike
+    ? `Bonjour chere equipe de FIP,\n\nJe me permets de vous ecrire ce ${dateStr} a ${timeStr} pour declarer un sinistre musical exceptionnel : les 6 chaines de l'univers FIP que j'ecoute d'ordinaire religieusement ont reussi l'exploit de diffuser du rap simultanement.`
+    : `Bonjour chere equipe de FIP,\n\nJe vous ecris ce ${dateStr} a ${timeStr} en toute amitie (et avec un leger sourire crispe) : en zappant pour echapper au rap, je suis tombe sur pas moins de ${skippedEntries.length} antennes FIP qui diffusaient du rap au meme moment.`;
+
+  const closing = isStrike
+    ? `En l'absence d'abri musical sur vos ondes, j'ai du me resoudre a couper le poste dans l'attente d'une accalmie.\n\nJe vous rassure, je vous aime toujours autant... mais s'il vous plait, laissez-nous au moins un petit refuge jazz, soul, chanson ou musiques du monde en cas de coup dur !`
+    : `Heureusement, ${safeStationName || "une autre antenne FIP"} veillait au grain et a sauve mes oreilles.\n\nJe reste evidemment un auditeur fidele, mais avouez que la coincidence meritait un petit clin d'oeil (legerement raleur) !`;
+
+  return `${subject}\n\n${intro}\n\nConstat d'huissier amateur :\n${stationLines}\n\n${closing}\n\nMusicalement votre,\nUn auditeur fidele (et un peu taquin)`;
+}
+
+function showFipAntiRapAlert(alertClass, emoji, message, showWhitelistBtn = false, showParamsBtn = false, previewStationKeys = [], complaintEmailText = "") {
   const alertEl = document.getElementById("fip-antirap-alert");
   const emojiEl = document.getElementById("fip-antirap-emoji");
   const msgEl = document.getElementById("fip-antirap-message");
   const whitelistBtn = document.getElementById("fip-antirap-whitelist-btn");
   const paramsBtn = document.getElementById("fip-antirap-params-btn");
   const previewContainer = document.getElementById("fip-antirap-preview-btns");
+  const emailWrap = document.getElementById("fip-antirap-email-wrap");
+  const emailTextEl = document.getElementById("fip-antirap-email-text");
   if (!alertEl || !emojiEl || !msgEl) return;
 
   alertEl.className = `alert ${alertClass} py-2 px-2 mb-3 small`;
@@ -795,6 +868,15 @@ function showFipAntiRapAlert(alertClass, emoji, message, showWhitelistBtn = fals
   }
   if (paramsBtn) {
     paramsBtn.classList.toggle("d-none", !showParamsBtn);
+  }
+  if (emailWrap && emailTextEl) {
+    if (complaintEmailText) {
+      emailTextEl.value = complaintEmailText;
+      emailWrap.classList.remove("d-none");
+    } else {
+      emailTextEl.value = "";
+      emailWrap.classList.add("d-none");
+    }
   }
   if (previewContainer) {
     previewContainer.innerHTML = "";
@@ -856,10 +938,7 @@ async function switchFipStation(targetKey, autoPlay = true) {
   if (audioEl && autoPlay) {
     audioEl.src = targetStation.streamUrl;
     audioEl.play().catch((err) => console.warn("Audio stream play error:", err));
-    if (playBtn) {
-      playBtn.textContent = "Stop";
-      playBtn.classList.replace("btn-outline-primary", "btn-danger");
-    }
+    setFipPlayButtonState(true);
   }
   updateFipStationButtonsUI();
 }
@@ -961,10 +1040,19 @@ function stopFipLyricsSync() {
   }
 }
 
+function updateFipLyricsToggleLabel() {
+  const btn = document.getElementById("fip-lyrics-btn");
+  const card = document.getElementById("fip-lyrics-card");
+  if (!btn) return;
+  const isOpen = Boolean(card && !card.classList.contains("d-none"));
+  btn.textContent = isOpen ? "\u266b Hide Lyrics" : "\u266b Show Lyrics";
+}
+
 function closeFipLyricsCard() {
   stopFipLyricsSync();
   const card = document.getElementById("fip-lyrics-card");
   if (card) card.classList.add("d-none");
+  updateFipLyricsToggleLabel();
 }
 
 function setupFipLyricsControls() {
@@ -1004,7 +1092,10 @@ function setupFipLyricsControls() {
   }
   if (lyricsBtn) {
     lyricsBtn.addEventListener("click", () => {
-      if (currentFipTrack) {
+      const card = document.getElementById("fip-lyrics-card");
+      if (card && !card.classList.contains("d-none")) {
+        closeFipLyricsCard();
+      } else if (currentFipTrack) {
         openFipLyricsForTrack(currentFipTrack);
       }
     });
@@ -1032,44 +1123,94 @@ function parseLrcLyrics(lrcText) {
   return lines;
 }
 
+async function fetchJsonWithTimeout(url, timeoutMs = 5000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, { signal: controller.signal });
+    if (!resp.ok) return null;
+    return await resp.json();
+  } catch (err) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function cleanTrackPartForLyrics(text) {
+  return (text || "")
+    .replace(/\s*\([^)]*\)/g, " ")
+    .replace(/\s*\[[^\]]*\]/g, " ")
+    .replace(/\s+(feat\.?|ft\.?|avec)\s+.*/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function primaryArtistName(artist) {
+  return cleanTrackPartForLyrics(artist)
+    .split(/\s*(?:,|&|\/|\bet\b)\s*/i)[0]
+    .trim();
+}
+
 async function fetchLyricsFromLrclib(artist, title) {
   const cleanArtist = (artist || "").trim();
   const cleanTitle = (title || "").trim();
   if (!cleanArtist && !cleanTitle) return null;
 
-  // 1. Exact lookup first
-  try {
-    const params = new URLSearchParams({
-      artist_name: cleanArtist,
-      track_name: cleanTitle
-    });
-    const resp = await fetch(`https://lrclib.net/api/get?${params.toString()}`);
-    if (resp.ok) {
-      const data = await resp.json();
-      if (data && (data.syncedLyrics || data.plainLyrics)) {
-        return data;
-      }
-    }
-  } catch (err) {
-    console.warn("[FIP Lyrics] LRCLIB exact lookup error:", err);
+  // 1. LRCLIB exact lookup
+  const exactParams = new URLSearchParams({
+    artist_name: cleanArtist,
+    track_name: cleanTitle
+  });
+  const exactData = await fetchJsonWithTimeout(`https://lrclib.net/api/get?${exactParams.toString()}`, 5000);
+  if (exactData && (exactData.syncedLyrics || exactData.plainLyrics)) {
+    return { ...exactData, source: "LRCLIB" };
   }
 
-  // 2. Fallback search
-  try {
-    const q = new URLSearchParams({ q: `${cleanArtist} ${cleanTitle}`.trim() });
-    const resp = await fetch(`https://lrclib.net/api/search?${q.toString()}`);
-    if (resp.ok) {
-      const results = await resp.json();
-      if (Array.isArray(results) && results.length > 0) {
-        const bestSynced = results.find((r) => r && r.syncedLyrics);
-        if (bestSynced) return bestSynced;
-        const bestPlain = results.find((r) => r && r.plainLyrics);
-        if (bestPlain) return bestPlain;
-      }
-    }
-  } catch (err) {
-    console.warn("[FIP Lyrics] LRCLIB search error:", err);
+  // 2. LRCLIB fuzzy search (original + cleaned primary artist/title)
+  const searchQueries = [];
+  const rawQuery = `${cleanArtist} ${cleanTitle}`.trim();
+  if (rawQuery) searchQueries.push(rawQuery);
+
+  const simplifiedQuery = `${primaryArtistName(cleanArtist)} ${cleanTrackPartForLyrics(cleanTitle)}`.trim();
+  if (simplifiedQuery && simplifiedQuery.toLowerCase() !== rawQuery.toLowerCase()) {
+    searchQueries.push(simplifiedQuery);
   }
+
+  for (const query of searchQueries) {
+    const q = new URLSearchParams({ q: query });
+    const results = await fetchJsonWithTimeout(`https://lrclib.net/api/search?${q.toString()}`, 5000);
+    if (Array.isArray(results) && results.length > 0) {
+      const bestSynced = results.find((r) => r && r.syncedLyrics);
+      if (bestSynced) return { ...bestSynced, source: "LRCLIB" };
+      const bestPlain = results.find((r) => r && r.plainLyrics);
+      if (bestPlain) return { ...bestPlain, source: "LRCLIB" };
+    }
+  }
+
+  // 3. Fallback: lyrics.ovh API (free, no key, 0 tokens)
+  const ovhCandidates = [
+    [cleanArtist, cleanTitle],
+    [primaryArtistName(cleanArtist), cleanTrackPartForLyrics(cleanTitle)]
+  ];
+  const seen = new Set();
+  for (const [a, t] of ovhCandidates) {
+    if (!a || !t) continue;
+    const key = `${a.toLowerCase()}::${t.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const ovhUrl = `https://api.lyrics.ovh/v1/${encodeURIComponent(a)}/${encodeURIComponent(t)}`;
+    const ovhData = await fetchJsonWithTimeout(ovhUrl, 5000);
+    if (ovhData && typeof ovhData.lyrics === "string" && ovhData.lyrics.trim().length > 20) {
+      return {
+        plainLyrics: ovhData.lyrics.trim(),
+        syncedLyrics: "",
+        source: "lyrics.ovh"
+      };
+    }
+  }
+
   return null;
 }
 
@@ -1116,10 +1257,11 @@ async function openFipLyricsForTrack(track) {
   fipLyricsCurrentTrackKey = getFipTrackCacheKey(track.artist, track.title);
 
   card.classList.remove("d-none");
-  if (modeBadge) modeBadge.textContent = "Loading...";
+  updateFipLyricsToggleLabel();
+  if (modeBadge) modeBadge.textContent = "Searching...";
   if (syncControls) syncControls.classList.add("d-none");
   if (autoScrollWrap) autoScrollWrap.classList.add("d-none");
-  bodyEl.innerHTML = `<div class="text-center text-muted py-3"><div class="spinner-border spinner-border-sm me-2"></div>Fetching lyrics from LRCLIB (0 tokens)...</div>`;
+  bodyEl.innerHTML = `<div class="text-center text-muted py-3"><div class="spinner-border spinner-border-sm me-2"></div>Searching LRCLIB &amp; lyrics.ovh (0 tokens)...</div>`;
 
   const data = await fetchLyricsFromLrclib(track.artist, track.title);
   if (fipLyricsCurrentTrackKey !== getFipTrackCacheKey(track.artist, track.title)) {
@@ -1129,16 +1271,17 @@ async function openFipLyricsForTrack(track) {
   if (!data) {
     if (modeBadge) modeBadge.textContent = "Not found";
     const searchQuery = encodeURIComponent(`${track.artist || ""} ${track.title || ""} paroles lyrics`.trim());
-    bodyEl.innerHTML = `<div class="text-center text-muted py-3">Lyrics not found on LRCLIB for this track.<div class="mt-2"><a href="https://www.google.com/search?q=${searchQuery}" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-2">Search lyrics on Google</a></div></div>`;
+    bodyEl.innerHTML = `<div class="text-center text-muted py-3">Not found on LRCLIB or lyrics.ovh.<div class="mt-2"><a href="https://www.google.com/search?q=${searchQuery}" target="_blank" class="btn btn-sm fip-btn">Search lyrics on Google</a></div></div>`;
     return;
   }
 
   const parsed = data.syncedLyrics ? parseLrcLyrics(data.syncedLyrics) : [];
+  const sourceLabel = data.source || "LRCLIB";
   bodyEl.innerHTML = "";
 
   if (parsed.length > 0 && fipLyricsTrackStartTs > 0) {
     fipLyricsParsedLines = parsed;
-    if (modeBadge) modeBadge.textContent = "Synced (LRC, 0 tokens)";
+    if (modeBadge) modeBadge.textContent = `${sourceLabel} · synced`;
     if (syncControls) syncControls.classList.remove("d-none");
     if (autoScrollWrap) autoScrollWrap.classList.remove("d-none");
 
@@ -1152,7 +1295,7 @@ async function openFipLyricsForTrack(track) {
     fipLyricsSyncInterval = setInterval(updateFipLyricsHighlight, 300);
   } else {
     const plain = data.plainLyrics || parsed.map((l) => l.text).join("\n");
-    if (modeBadge) modeBadge.textContent = "Full text (no timestamps)";
+    if (modeBadge) modeBadge.textContent = `${sourceLabel} · full text`;
     plain.split(/\r?\n/).forEach((line) => {
       const div = document.createElement("div");
       div.className = "fip-lyric-line";
@@ -1403,9 +1546,25 @@ async function evaluateAntiRapForTrack(track, stationKey, seq) {
     ? "Cached classification"
     : `${verdict.model || "Gemini"} (${verdict.elapsedMs || "?"}ms)`;
 
-  // Show lyrics button whenever the genre is chanson
+  // Pre-populate the editable Genre input in Save to Music Library (only if not manually edited for this track)
+  const genreInput = document.getElementById("fip-input-genre");
+  const trackKey = getFipTrackCacheKey(track.artist, track.title);
+  if (genreInput && verdict.genre) {
+    if (genreInput.getAttribute("data-track-key") !== trackKey || !genreInput.value.trim()) {
+      genreInput.value = verdict.genre;
+      genreInput.setAttribute("data-track-key", trackKey);
+    }
+  }
+  if (currentFipTrack && getFipTrackCacheKey(currentFipTrack.artist, currentFipTrack.title) === trackKey) {
+    currentFipTrack.genre = verdict.genre || "";
+  }
+
+  // Auto-open and load lyrics directly whenever the genre is chanson
   const chanson = isChansonGenre(verdict, stationKey);
   updateFipLyricsButtonVisibility(chanson);
+  if (chanson) {
+    openFipLyricsForTrack(track);
+  }
 
   if (!verdict.isRap) {
     setFipGenreBadge(verdict.genre, "bg-success-subtle text-success border border-success-subtle", tip);
@@ -1440,51 +1599,85 @@ async function evaluateAntiRapForTrack(track, stationKey, seq) {
     return;
   }
 
-  // Switch automatically while playing
+  // Switch automatically across all 6 stations in circular order while playing
   fipIsSwitching = true;
   try {
-    const otherKey = stationKey === "fip" ? "fip_nouveautes" : "fip";
-    const otherStation = FIP_STATIONS[otherKey];
-    const otherTrack = await fetchStationLiveTrack(otherStation);
-    const otherVerdict = await classifyFipTrackWithGemini(otherTrack);
-
+    const startIdx = Math.max(0, FIP_STATION_ORDER.indexOf(stationKey));
+    const skippedKeys = [stationKey];
+    const skippedEntries = [{ stationName: currentStation.name, trackLabel: currentLabel }];
+    const skippedSummaries = [`${currentStation.name} ("${currentLabel}")`];
     fipLastSkippedTrack = track;
     fipLastSkippedFromStation = stationKey;
 
-    if (otherVerdict && otherVerdict.isRap === true) {
-      // Both FIP Direct and FIP Nouveautes are playing rap! Escape to FIP Cultes with double emoji.
-      const cultesStation = FIP_STATIONS.fip_cultes;
-      const otherLabel = formatFipTrackLabel(otherTrack);
+    let safeKey = null;
+    let safeTrack = null;
+    let safeVerdict = null;
+
+    for (let step = 1; step < FIP_STATION_ORDER.length; step++) {
+      const candidateKey = FIP_STATION_ORDER[(startIdx + step) % FIP_STATION_ORDER.length];
+      const candidateStation = FIP_STATIONS[candidateKey];
+      if (!candidateStation) continue;
+
+      setFipGenreBadge(`Checking ${candidateStation.name}...`, "bg-warning-subtle text-dark border border-warning");
+      const candidateTrack = await fetchStationLiveTrack(candidateStation);
+      const candidateVerdict = await classifyFipTrackWithGemini(candidateTrack);
+
+      if (candidateVerdict && candidateVerdict.isRap === true) {
+        const candidateLabel = formatFipTrackLabel(candidateTrack);
+        skippedKeys.push(candidateKey);
+        skippedEntries.push({ stationName: candidateStation.name, trackLabel: candidateLabel });
+        skippedSummaries.push(`${candidateStation.name} ("${candidateLabel}")`);
+      } else {
+        safeKey = candidateKey;
+        safeTrack = candidateTrack;
+        safeVerdict = candidateVerdict;
+        break;
+      }
+    }
+
+    if (!safeKey) {
+      // ALL 6 FIP stations are playing rap at the same time: STRIKE!
       clearFipAutoCheckTimer();
-      await switchFipStation("fip_cultes", true);
-      const cultesTrack = await fetchStationLiveTrack(cultesStation);
-      renderFipTrackUI(cultesTrack, cultesStation);
-      setFipGenreBadge("FIP Cultes rescue", "bg-danger text-white");
+      audioEl.pause();
+      audioEl.src = "";
+      setFipPlayButtonState(false);
+      updateFipStationButtonsUI();
+      setFipGenreBadge("STRIKE! 6/6 rap", "bg-danger text-white");
+      const complaintEmail = buildFipComplaintEmail(skippedEntries, true);
       showFipAntiRapAlert(
         "alert-danger",
-        "🤢🤢",
-        `Rap on BOTH ${currentStation.name} ("${currentLabel}") and ${otherStation.name} ("${otherLabel}")! Escaped to ${cultesStation.name}.`,
+        "🎳🤢",
+        `STRIKE! ALL 6 FIP stations are playing rap right now! Audio paused. (${skippedSummaries.join(" · ")})`,
         true,
         false,
-        [stationKey, otherKey]
+        skippedKeys,
+        complaintEmail
       );
     } else {
-      await switchFipStation(otherKey, true);
-      renderFipTrackUI(otherTrack, otherStation);
-      if (otherVerdict && !otherVerdict.error && !otherVerdict.isRap) {
-        setFipGenreBadge(otherVerdict.genre, "bg-success-subtle text-success border border-success-subtle");
+      const safeStation = FIP_STATIONS[safeKey];
+      await switchFipStation(safeKey, true);
+      renderFipTrackUI(safeTrack, safeStation);
+      if (safeVerdict && !safeVerdict.error && !safeVerdict.isRap) {
+        const safeTip = safeVerdict.cached
+          ? "Cached classification"
+          : `${safeVerdict.model || "Gemini"} (${safeVerdict.elapsedMs || "?"}ms)`;
+        setFipGenreBadge(safeVerdict.genre, "bg-success-subtle text-success border border-success-subtle", safeTip);
       } else {
         setFipGenreBadge("Switched", "bg-warning-subtle text-dark border border-warning");
       }
-      showFipAntiRapAlert(
-        "alert-warning",
-        "🤢",
-        `Rap detected on ${currentStation.name} ("${currentLabel}") -> switched to ${otherStation.name}.`,
-        true,
-        false,
-        [stationKey]
-      );
-      scheduleNextFipCheck(otherTrack.end);
+
+      const isMultiSkip = skippedKeys.length > 1;
+      const emoji = isMultiSkip ? "🤢".repeat(Math.min(skippedKeys.length, 3)) : "🤢";
+      const alertClass = isMultiSkip ? "alert-danger" : "alert-warning";
+      const msg = isMultiSkip
+        ? `Rap on ${skippedKeys.length} stations (${skippedSummaries.join(" · ")}) -> switched to ${safeStation.name}.`
+        : `Rap detected on ${currentStation.name} ("${currentLabel}") -> switched to ${safeStation.name}.`;
+      const complaintEmail = isMultiSkip
+        ? buildFipComplaintEmail(skippedEntries, false, safeStation.name)
+        : "";
+
+      showFipAntiRapAlert(alertClass, emoji, msg, true, false, skippedKeys, complaintEmail);
+      scheduleNextFipCheck(safeTrack.end);
     }
   } finally {
     fipIsSwitching = false;

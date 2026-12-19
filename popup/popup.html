@@ -192,53 +192,80 @@
 
       <!-- ==================== TAB 2: FIP LIVE ==================== -->
       <section class="tab-pane fade" id="tab-fip" role="tabpanel">
-        <div class="card shadow-sm mb-3">
+        <div class="card fip-card mb-3">
+          <div class="fip-cassette-stripe"></div>
           <div class="card-body p-3">
             <!-- Station Selector Block -->
-            <div class="mb-2 pb-2 border-bottom">
+            <div class="mb-2 pb-2 border-bottom fip-divider">
               <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
-                <span class="small fw-semibold text-secondary">FIP Stations</span>
-                <div class="d-flex gap-2 align-items-center">
-                  <button id="fip-play-btn" class="btn btn-sm btn-outline-primary py-0 px-3 text-nowrap flex-shrink-0 fw-semibold" title="Play or stop radio stream">
-                    Play
+                <span class="fip-label">&#128251; FIP Deck</span>
+                <div class="fip-transport-bar" role="group" aria-label="Playback controls">
+                  <button id="fip-play-btn" class="fip-deck-key fip-btn-play" title="Play or stop radio stream" aria-label="Play">
+                    <span class="fip-key-icon">&#9654;</span><span class="fip-key-label">Play</span>
                   </button>
-                  <button id="fip-refresh-btn" class="btn btn-sm btn-outline-secondary py-0 px-2 flex-shrink-0" title="Refresh live song">
-                    Refresh
+                  <button id="fip-refresh-btn" class="fip-deck-key fip-deck-key-icon-only" title="Refresh live song" aria-label="Refresh">
+                    <span class="fip-key-icon">&#8635;</span>
                   </button>
                   <audio id="fip-audio-element" preload="none"></audio>
                 </div>
               </div>
-              <div id="fip-station-selector" class="fip-station-grid" role="group" aria-label="FIP Stations">
-                <button type="button" class="fip-station-btn active" data-station="fip">
-                  <span class="fip-live-dot"></span><span>Direct</span>
-                </button>
-                <button type="button" class="fip-station-btn" data-station="fip_nouveautes">
-                  <span class="fip-live-dot"></span><span>Nouveautes</span>
-                </button>
-                <button type="button" class="fip-station-btn" data-station="fip_cultes">
-                  <span class="fip-live-dot"></span><span>Cultes</span>
-                </button>
-                <button type="button" class="fip-station-btn" data-station="fip_sacre_francais">
-                  <span class="fip-live-dot"></span><span>Sacre Francais</span>
-                </button>
-                <button type="button" class="fip-station-btn" data-station="fip_jazz">
-                  <span class="fip-live-dot"></span><span>Jazz</span>
-                </button>
-                <button type="button" class="fip-station-btn" data-station="fip_monde">
-                  <span class="fip-live-dot"></span><span>Monde</span>
-                </button>
+              <div class="fip-tuner-deck">
+                <div id="fip-station-selector" class="fip-station-grid" role="radiogroup" aria-label="FIP Stations">
+                  <div>
+                    <input type="radio" class="fip-radio-input" name="fip-station" id="fip-radio-fip" value="fip" checked>
+                    <label class="fip-station-btn active" for="fip-radio-fip" data-station="fip">
+                      <span class="fip-led"></span><span>Direct</span>
+                    </label>
+                  </div>
+                  <div>
+                    <input type="radio" class="fip-radio-input" name="fip-station" id="fip-radio-nouveautes" value="fip_nouveautes">
+                    <label class="fip-station-btn" for="fip-radio-nouveautes" data-station="fip_nouveautes">
+                      <span class="fip-led"></span><span>Nouveautes</span>
+                    </label>
+                  </div>
+                  <div>
+                    <input type="radio" class="fip-radio-input" name="fip-station" id="fip-radio-cultes" value="fip_cultes">
+                    <label class="fip-station-btn" for="fip-radio-cultes" data-station="fip_cultes">
+                      <span class="fip-led"></span><span>Cultes</span>
+                    </label>
+                  </div>
+                  <div>
+                    <input type="radio" class="fip-radio-input" name="fip-station" id="fip-radio-sacre" value="fip_sacre_francais">
+                    <label class="fip-station-btn" for="fip-radio-sacre" data-station="fip_sacre_francais">
+                      <span class="fip-led"></span><span>Sacre Francais</span>
+                    </label>
+                  </div>
+                  <div>
+                    <input type="radio" class="fip-radio-input" name="fip-station" id="fip-radio-jazz" value="fip_jazz">
+                    <label class="fip-station-btn" for="fip-radio-jazz" data-station="fip_jazz">
+                      <span class="fip-led"></span><span>Jazz</span>
+                    </label>
+                  </div>
+                  <div>
+                    <input type="radio" class="fip-radio-input" name="fip-station" id="fip-radio-monde" value="fip_monde">
+                    <label class="fip-station-btn" for="fip-radio-monde" data-station="fip_monde">
+                      <span class="fip-led"></span><span>Monde</span>
+                    </label>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <!-- Anti-Rap Auto-Switch Row -->
-            <div class="d-flex justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
-              <div class="form-check form-switch mb-0">
-                <input class="form-check-input" type="checkbox" role="switch" id="fip-antirap-toggle">
-                <label class="form-check-label small fw-semibold" for="fip-antirap-toggle" title="Auto-switch between FIP and FIP Nouveautes on rap, or FIP Cultes if both play rap">
-                  Auto-skip Rap (Gemini)
-                </label>
+            <!-- Genre & Anti-Rap Emergency Safety Switch Row -->
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 pb-2 border-bottom fip-divider">
+              <div class="d-inline-flex align-items-center gap-2">
+                <span class="fip-label mb-0">Genre:</span>
+                <span id="fip-genre-badge" class="badge bg-light text-secondary border fw-normal d-none"></span>
               </div>
-              <span id="fip-genre-badge" class="badge bg-light text-secondary border fw-normal d-none"></span>
+              <div class="fip-safety-box" title="Emergency Ear Protection (Anti-Rap Safety): While listening, Gemini automatically checks the genre on all 6 FIP stations. If rap is detected, it immediately switches to the next safe station. If 2+ stations play rap at once, it drafts a witty complaint email to FIP. If all 6 play rap (STRIKE!), it pauses the audio.">
+                <span class="fip-safety-cross" aria-hidden="true">&#10010;</span>
+                <div class="form-check form-switch mb-0 d-flex align-items-center gap-1">
+                  <input class="form-check-input mt-0" type="checkbox" role="switch" id="fip-antirap-toggle" style="cursor: pointer;">
+                  <label class="form-check-label small" for="fip-antirap-toggle">
+                    Anti-Rap First Aid
+                  </label>
+                </div>
+              </div>
             </div>
 
             <!-- Anti-Rap Alert Banner -->
@@ -250,12 +277,21 @@
                 </div>
                 <button type="button" id="fip-antirap-dismiss-btn" class="btn-close btn-sm flex-shrink-0" aria-label="Close" style="font-size: 0.65rem;"></button>
               </div>
+              <div id="fip-antirap-email-wrap" class="mt-2 pt-2 border-top d-none">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                  <span class="small fw-bold" style="font-size: 0.72rem;">&#9993; Ready-to-send complaint email to FIP</span>
+                  <button type="button" id="fip-antirap-copy-email-btn" class="btn btn-sm fip-btn py-0 px-2" style="font-size: 0.7rem;">
+                    Copy email
+                  </button>
+                </div>
+                <textarea id="fip-antirap-email-text" class="form-control form-control-sm" rows="6" readonly style="font-size: 0.72rem; line-height: 1.4; user-select: text;"></textarea>
+              </div>
               <div class="mt-2 d-flex flex-wrap justify-content-end gap-1">
                 <div id="fip-antirap-preview-btns" class="d-inline-flex flex-wrap gap-1"></div>
-                <button type="button" id="fip-antirap-params-btn" class="btn btn-sm btn-outline-primary py-0 px-2 d-none" style="font-size: 0.72rem;">
+                <button type="button" id="fip-antirap-params-btn" class="btn btn-sm fip-btn fip-btn-primary d-none" style="font-size: 0.72rem;">
                   &#9881; Open Parameters
                 </button>
-                <button type="button" id="fip-antirap-whitelist-btn" class="btn btn-sm btn-outline-secondary py-0 px-2 d-none" style="font-size: 0.72rem;">
+                <button type="button" id="fip-antirap-whitelist-btn" class="btn btn-sm fip-btn d-none" style="font-size: 0.72rem;">
                   Not rap (whitelist &amp; revert)
                 </button>
               </div>
@@ -263,12 +299,12 @@
 
             <!-- Track display -->
             <div id="fip-loading" class="text-center py-4 d-none">
-              <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+              <div class="spinner-border spinner-border-sm text-secondary" role="status"></div>
               <p class="small text-muted mt-2 mb-0" id="fip-loading-text">Fetching live track...</p>
             </div>
 
             <div id="fip-content" class="d-flex gap-3 align-items-start">
-              <img id="fip-cover" src="../icons/icon48.png" alt="Cover" class="rounded border shadow-sm flex-shrink-0" width="70" height="70" style="object-fit: cover;">
+              <img id="fip-cover" src="../icons/icon48.png" alt="Cover" class="fip-cover-img flex-shrink-0" width="72" height="72" style="object-fit: cover;">
               <div class="flex-grow-1 min-w-0">
                 <h2 id="fip-title" class="h6 mb-1 text-truncate fw-bold">Loading track...</h2>
                 <div id="fip-artist" class="small text-secondary text-truncate mb-1">Artist Name</div>
@@ -277,32 +313,32 @@
             </div>
 
             <!-- Quick external search links -->
-            <div class="mt-3 pt-2 border-top d-flex flex-wrap align-items-center gap-1" id="fip-links-container">
-              <a id="fip-link-website" href="https://www.radiofrance.fr/fip" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-2 small fw-semibold">FIP Web Site</a>
-              <a id="fip-link-yt" href="#" target="_blank" class="btn btn-sm btn-outline-danger py-0 px-2 small">YouTube</a>
-              <a id="fip-link-discogs" href="#" target="_blank" class="btn btn-sm btn-outline-dark py-0 px-2 small">Discogs</a>
-              <a id="fip-link-spotify" href="#" target="_blank" class="btn btn-sm btn-outline-success py-0 px-2 small">Spotify</a>
-              <a id="fip-link-wiki" href="#" target="_blank" class="btn btn-sm btn-outline-info py-0 px-2 small">Wikipedia</a>
-              <a id="fip-link-bandcamp" href="#" target="_blank" class="btn btn-sm btn-outline-secondary py-0 px-2 small">Bandcamp</a>
-              <button type="button" id="fip-lyrics-btn" class="btn btn-sm btn-primary py-0 px-2 small fw-semibold ms-auto d-none" title="Show full lyrics for this chanson (via LRCLIB, 0 tokens)">
-                Show Lyrics
+            <div class="mt-3 pt-2 border-top fip-divider d-flex flex-wrap align-items-center gap-1" id="fip-links-container">
+              <a id="fip-link-website" href="https://www.radiofrance.fr/fip" target="_blank" class="btn btn-sm fip-btn">FIP Web</a>
+              <a id="fip-link-yt" href="#" target="_blank" class="btn btn-sm fip-btn">YouTube</a>
+              <a id="fip-link-discogs" href="#" target="_blank" class="btn btn-sm fip-btn">Discogs</a>
+              <a id="fip-link-spotify" href="#" target="_blank" class="btn btn-sm fip-btn">Spotify</a>
+              <a id="fip-link-wiki" href="#" target="_blank" class="btn btn-sm fip-btn">Wikipedia</a>
+              <a id="fip-link-bandcamp" href="#" target="_blank" class="btn btn-sm fip-btn">Bandcamp</a>
+              <button type="button" id="fip-lyrics-btn" class="btn btn-sm fip-btn fip-btn-primary ms-auto d-none" title="Show or hide full lyrics (multi-source, 0 tokens)">
+                &#9835; Show Lyrics
               </button>
             </div>
           </div>
         </div>
 
-        <!-- Lyrics Card (shown when user clicks Show Lyrics on a chanson) -->
-        <div class="card shadow-sm mb-3 d-none" id="fip-lyrics-card">
-          <div class="card-header bg-white py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <!-- Lyrics Card (auto-opens when genre is chanson) -->
+        <div class="card fip-card mb-3 d-none" id="fip-lyrics-card">
+          <div class="card-header fip-card-header py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div class="d-flex align-items-center gap-2">
-              <h3 class="h6 mb-0 fw-semibold text-dark">Lyrics</h3>
-              <span id="fip-lyrics-mode-badge" class="badge bg-light text-secondary border fw-normal" style="font-size: 0.68rem;"></span>
+              <h3 class="h6 mb-0 fw-bold">&#9835; Lyrics</h3>
+              <span id="fip-lyrics-mode-badge" class="badge bg-white text-secondary border fw-normal" style="font-size: 0.68rem;"></span>
             </div>
             <div class="d-flex align-items-center gap-2">
               <div class="d-inline-flex align-items-center gap-1 d-none" id="fip-lyrics-sync-controls" title="Adjust stream buffer delay offset">
-                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" id="fip-lyrics-offset-minus" style="font-size: 0.7rem;">-1s</button>
+                <button type="button" class="btn btn-sm fip-btn py-0 px-2" id="fip-lyrics-offset-minus" style="font-size: 0.7rem;">-1s</button>
                 <span class="small text-muted" id="fip-lyrics-offset-label" style="min-width: 28px; text-align: center; font-size: 0.72rem;">0s</span>
-                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" id="fip-lyrics-offset-plus" style="font-size: 0.7rem;">+1s</button>
+                <button type="button" class="btn btn-sm fip-btn py-0 px-2" id="fip-lyrics-offset-plus" style="font-size: 0.7rem;">+1s</button>
               </div>
               <div class="form-check form-switch mb-0 d-none" id="fip-lyrics-autoscroll-wrap">
                 <input class="form-check-input" type="checkbox" role="switch" id="fip-lyrics-autoscroll-toggle" checked>
@@ -312,19 +348,19 @@
             </div>
           </div>
           <div class="card-body p-2">
-            <div id="fip-lyrics-body" class="fip-lyrics-box rounded border p-2 small"></div>
+            <div id="fip-lyrics-body" class="fip-lyrics-box p-2 small"></div>
           </div>
         </div>
 
         <!-- Add Current FIP to Library Card -->
-        <div class="card shadow-sm">
-          <div class="card-header bg-white py-2">
-            <h3 class="h6 mb-0 fw-semibold text-dark">Save to Music Library</h3>
+        <div class="card fip-card">
+          <div class="card-header fip-card-header py-2">
+            <h3 class="h6 mb-0 fw-bold">Save to Music Library</h3>
           </div>
-          <div class="card-body p-3">
+          <div class="card-body p-2 px-3">
             <div class="row g-2 align-items-center mb-2">
-              <label class="col-sm-3 col-form-label col-form-label-sm fw-semibold">Rating</label>
-              <div class="col-sm-9">
+              <div class="col-sm-5 d-flex align-items-center gap-2">
+                <label class="fip-label mb-0 flex-shrink-0">Rating</label>
                 <div class="star-rating d-inline-flex gap-1" id="fip-star-rating" data-rating="0">
                   <span class="star-item" data-val="1">&#9733;</span>
                   <span class="star-item" data-val="2">&#9733;</span>
@@ -333,23 +369,27 @@
                   <span class="star-item" data-val="5">&#9733;</span>
                 </div>
               </div>
-            </div>
-            <div class="row g-2 align-items-center mb-2">
-              <label class="col-sm-3 col-form-label col-form-label-sm fw-semibold" for="fip-input-tags">Tags</label>
-              <div class="col-sm-9">
+              <div class="col-sm-7 d-flex align-items-center gap-2">
+                <label class="fip-label mb-0 flex-shrink-0" for="fip-input-tags">Tags</label>
                 <input type="text" class="form-control form-control-sm" id="fip-input-tags" placeholder="e.g. jazz, funk, chill">
               </div>
             </div>
             <div class="row g-2 align-items-center mb-2">
-              <label class="col-sm-3 col-form-label col-form-label-sm fw-semibold" for="fip-input-notes">Notes</label>
-              <div class="col-sm-9">
+              <div class="col-sm-5 d-flex align-items-center gap-2">
+                <label class="fip-label mb-0 flex-shrink-0" for="fip-input-genre">Genre</label>
+                <input type="text" class="form-control form-control-sm" id="fip-input-genre" placeholder="Auto-detected...">
+              </div>
+              <div class="col-sm-7 d-flex align-items-center gap-2">
+                <label class="fip-label mb-0 flex-shrink-0" for="fip-input-notes">Notes</label>
                 <input type="text" class="form-control form-control-sm" id="fip-input-notes" placeholder="Optional notes...">
               </div>
             </div>
-            <button id="fip-save-library-btn" class="btn btn-primary btn-sm w-100 mt-1">
-              Add to Library
-            </button>
-            <div id="fip-save-alert" class="small text-success mt-2 text-center d-none">Saved to Library!</div>
+            <div class="d-flex justify-content-end align-items-center gap-2">
+              <span id="fip-save-alert" class="small text-success fw-semibold d-none">Saved to Library!</span>
+              <button id="fip-save-library-btn" class="btn fip-btn fip-btn-primary px-3 py-1">
+                &#43; Add to Library
+              </button>
+            </div>
           </div>
         </div>
       </section>

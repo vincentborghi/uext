@@ -16,6 +16,7 @@
     "https://openapi.radiofrance.fr/*",
     "https://icecast.radiofrance.fr/*",
     "https://lrclib.net/*",
+    "https://api.lyrics.ovh/*",
     "https://*.bnf.fr/*",
     "https://bnf.idm.oclc.org/*",
     "https://generativelanguage.googleapis.com/*"
