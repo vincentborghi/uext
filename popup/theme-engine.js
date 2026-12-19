@@ -1,6 +1,9 @@
 // Shared GUI theme and synth effects engine for My Extras (procedural, no classes).
 (function () {
   const STORAGE_KEY = "guiThemeConfig";
+  const FAVORITES_STORAGE_KEY = "guiThemeFavorites";
+  const LAST_CUSTOM_STORAGE_KEY = "guiThemeLastCustom";
+  const MAX_FAVORITES = 16;
 
   const FONT_STACKS = {
     system: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
@@ -430,18 +433,6 @@
     s.setProperty("--synth-sat", `${cfg.saturation}%`);
     s.setProperty("--synth-warp", String(cfg.warp));
 
-    // Mirror core Bootstrap CSS variables for seamless integration.
-    s.setProperty("--bs-body-bg", cfg.bg);
-    s.setProperty("--bs-body-color", cfg.text);
-    s.setProperty("--bs-secondary-color", companions.textMuted);
-    s.setProperty("--bs-border-color", cfg.border);
-    s.setProperty("--bs-card-bg", cfg.surface);
-    s.setProperty("--bs-card-cap-bg", companions.surfaceAlt);
-    s.setProperty("--bs-primary", cfg.accent);
-    s.setProperty("--bs-link-color", cfg.accent);
-    s.setProperty("--primary-color", cfg.accent);
-    s.setProperty("--primary-hover", accentHover);
-
     return cfg;
   }
 
@@ -602,8 +593,203 @@
     });
   }
 
+  function normalizeFavoriteItem(raw) {
+    if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || !raw.id) return null;
+    const name = typeof raw.name === "string" ? raw.name.trim().slice(0, 24) : "";
+    if (!name) return null;
+    return {
+      id: raw.id,
+      name: name,
+      savedAt: Number(raw.savedAt) || Date.now(),
+      config: normalizeConfig(raw.config)
+    };
+  }
+
+  function configsEqual(cfgA, cfgB) {
+    const a = normalizeConfig(cfgA);
+    const b = normalizeConfig(cfgB);
+    const scalarKeys = [
+      "theme", "customColors", "bg", "surface", "surfaceAlt",
+      "text", "textMuted", "border", "borderStrong", "accent",
+      "font", "borderWidth", "radius", "hue", "saturation", "warp"
+    ];
+    for (let i = 0; i < scalarKeys.length; i++) {
+      const k = scalarKeys[i];
+      if (a[k] !== b[k]) return false;
+    }
+    for (let i = 0; i < FX_KEYS.length; i++) {
+      const fk = FX_KEYS[i];
+      if (Boolean(a.fx[fk]) !== Boolean(b.fx[fk])) return false;
+    }
+    return true;
+  }
+
+  function readFavoritesFromLocalStorage() {
+    try {
+      const raw = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeFavoritesToLocalStorage(list) {
+    try {
+      window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(list));
+    } catch (e) {
+      // Ignore storage quota errors in fallback mode.
+    }
+  }
+
+  async function loadFavoriteStyles() {
+    let rawList = [];
+    if (hasChromeStorage()) {
+      try {
+        const res = await chrome.storage.local.get({ [FAVORITES_STORAGE_KEY]: [] });
+        rawList = Array.isArray(res[FAVORITES_STORAGE_KEY]) ? res[FAVORITES_STORAGE_KEY] : [];
+      } catch (e) {
+        rawList = readFavoritesFromLocalStorage();
+      }
+    } else {
+      rawList = readFavoritesFromLocalStorage();
+    }
+    return rawList.map(normalizeFavoriteItem).filter(Boolean).slice(0, MAX_FAVORITES);
+  }
+
+  async function persistFavoriteStyles(list) {
+    const cleanList = (Array.isArray(list) ? list : [])
+      .map(normalizeFavoriteItem)
+      .filter(Boolean)
+      .slice(0, MAX_FAVORITES);
+    if (hasChromeStorage()) {
+      try {
+        await chrome.storage.local.set({ [FAVORITES_STORAGE_KEY]: cleanList });
+      } catch (e) {
+        writeFavoritesToLocalStorage(cleanList);
+      }
+    } else {
+      writeFavoritesToLocalStorage(cleanList);
+    }
+    return cleanList;
+  }
+
+  function buildAutoFavoriteName(existingList) {
+    const taken = new Set(existingList.map((item) => item.name.toLowerCase()));
+    let n = 1;
+    while (taken.has(`my style ${n}`)) {
+      n += 1;
+    }
+    return `My Style ${n}`;
+  }
+
+  async function saveFavoriteStyle(rawName, config) {
+    const list = await loadFavoriteStyles();
+    const normCfg = normalizeConfig(config);
+    const trimmed = typeof rawName === "string" ? rawName.trim().slice(0, 24) : "";
+    const name = trimmed || buildAutoFavoriteName(list);
+    const lowerName = name.toLowerCase();
+    const existingIdx = list.findIndex((item) => item.name.toLowerCase() === lowerName);
+    const now = Date.now();
+    let savedItem = null;
+
+    if (existingIdx >= 0) {
+      savedItem = {
+        id: list[existingIdx].id,
+        name: name,
+        savedAt: now,
+        config: normCfg
+      };
+      list[existingIdx] = savedItem;
+    } else {
+      savedItem = {
+        id: `fav_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        name: name,
+        savedAt: now,
+        config: normCfg
+      };
+      list.push(savedItem);
+      if (list.length > MAX_FAVORITES) {
+        const sorted = list.slice().sort((a, b) => b.savedAt - a.savedAt).slice(0, MAX_FAVORITES);
+        const keepIds = new Set(sorted.map((it) => it.id));
+        const trimmedList = list.filter((it) => keepIds.has(it.id));
+        const persisted = await persistFavoriteStyles(trimmedList);
+        return { favorites: persisted, savedItem: savedItem };
+      }
+    }
+
+    const persisted = await persistFavoriteStyles(list);
+    return { favorites: persisted, savedItem: savedItem };
+  }
+
+  async function deleteFavoriteStyle(favId) {
+    const list = await loadFavoriteStyles();
+    const filtered = list.filter((item) => item.id !== favId);
+    return persistFavoriteStyles(filtered);
+  }
+
+  function subscribeFavoriteChanges(callback) {
+    if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName !== "local" || !changes[FAVORITES_STORAGE_KEY]) return;
+        const raw = Array.isArray(changes[FAVORITES_STORAGE_KEY].newValue)
+          ? changes[FAVORITES_STORAGE_KEY].newValue
+          : [];
+        const clean = raw.map(normalizeFavoriteItem).filter(Boolean).slice(0, MAX_FAVORITES);
+        if (typeof callback === "function") {
+          callback(clean);
+        }
+      });
+    }
+  }
+
+  async function loadLastCustomStyle() {
+    let raw = null;
+    if (hasChromeStorage()) {
+      try {
+        const res = await chrome.storage.local.get({ [LAST_CUSTOM_STORAGE_KEY]: null });
+        raw = res ? res[LAST_CUSTOM_STORAGE_KEY] : null;
+      } catch (e) {
+        raw = null;
+      }
+    } else {
+      try {
+        const str = window.localStorage.getItem(LAST_CUSTOM_STORAGE_KEY);
+        raw = str ? JSON.parse(str) : null;
+      } catch (e) {
+        raw = null;
+      }
+    }
+    if (!raw || typeof raw !== "object") return null;
+    return normalizeConfig(Object.assign({}, raw, { customColors: true }));
+  }
+
+  function saveLastCustomStyle(config) {
+    const clean = normalizeConfig(Object.assign({}, config, { customColors: true }));
+    if (hasChromeStorage()) {
+      try {
+        chrome.storage.local.set({ [LAST_CUSTOM_STORAGE_KEY]: clean });
+      } catch (e) {
+        try {
+          window.localStorage.setItem(LAST_CUSTOM_STORAGE_KEY, JSON.stringify(clean));
+        } catch (err) {
+          // Ignore storage quota errors in fallback mode.
+        }
+      }
+    } else {
+      try {
+        window.localStorage.setItem(LAST_CUSTOM_STORAGE_KEY, JSON.stringify(clean));
+      } catch (e) {
+        // Ignore storage quota errors in fallback mode.
+      }
+    }
+    return clean;
+  }
+
   window.GuiThemeEngine = {
     STORAGE_KEY: STORAGE_KEY,
+    FAVORITES_STORAGE_KEY: FAVORITES_STORAGE_KEY,
+    LAST_CUSTOM_STORAGE_KEY: LAST_CUSTOM_STORAGE_KEY,
     FX_KEYS: FX_KEYS,
     FONT_STACKS: FONT_STACKS,
     FONT_LABELS: FONT_LABELS,
@@ -611,10 +797,17 @@
     DEFAULT_CONFIG: DEFAULT_CONFIG,
     buildConfigFromPreset: buildConfigFromPreset,
     normalizeConfig: normalizeConfig,
+    configsEqual: configsEqual,
     applyGuiTheme: applyGuiTheme,
     loadGuiThemeConfig: loadGuiThemeConfig,
     saveGuiThemeConfig: saveGuiThemeConfig,
     subscribeGuiThemeChanges: subscribeGuiThemeChanges,
+    loadFavoriteStyles: loadFavoriteStyles,
+    saveFavoriteStyle: saveFavoriteStyle,
+    deleteFavoriteStyle: deleteFavoriteStyle,
+    subscribeFavoriteChanges: subscribeFavoriteChanges,
+    loadLastCustomStyle: loadLastCustomStyle,
+    saveLastCustomStyle: saveLastCustomStyle,
     generateRandomConfig: generateRandomConfig,
     shadeHex: shadeHex,
     mixHex: mixHex,

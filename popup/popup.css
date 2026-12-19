@@ -28,9 +28,7 @@ body {
   height: 600px;
   margin: 0;
   padding: 0;
-  font-family: var(--ui-font);
-  background-color: var(--ui-bg);
-  color: var(--ui-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   overflow: hidden;
   user-select: none;
 }
@@ -141,13 +139,23 @@ body.standalone-window .app-container {
   width: 7px;
 }
 .main-view::-webkit-scrollbar-track {
-  background: var(--ui-surface-alt);
+  background: #f1f5f9;
 }
 .main-view::-webkit-scrollbar-thumb {
-  background: var(--ui-border-strong);
+  background: #cbd5e1;
   border-radius: 4px;
 }
 .main-view::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+.main-view:has(#tab-fip.active)::-webkit-scrollbar-track {
+  background: var(--ui-surface-alt);
+}
+.main-view:has(#tab-fip.active)::-webkit-scrollbar-thumb {
+  background: var(--ui-border-strong);
+}
+.main-view:has(#tab-fip.active)::-webkit-scrollbar-thumb:hover {
   background: var(--ui-accent);
 }
 
@@ -439,6 +447,7 @@ body.standalone-window .app-container {
 
 /* Tactile K7 Preset Station Radio Keys */
 .fip-tuner-deck {
+  position: relative;
   padding: 2px 0 0;
 }
 
@@ -532,6 +541,134 @@ body.standalone-window .app-container {
 .fip-radio-input:focus-visible + .fip-station-btn {
   outline: 2px dashed var(--k7-berry);
   outline-offset: 2px;
+}
+
+/* Low-bandwidth Station Hover Peek Popover (FIP Live only) */
+#tab-fip .fip-peek-hint-label {
+  font-size: 0.68rem;
+  color: var(--k7-ink-muted);
+  opacity: 0.78;
+  white-space: nowrap;
+}
+
+#tab-fip .fip-station-peek {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 292px;
+  max-width: 100%;
+  z-index: 1040;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background-color: var(--k7-paper);
+  color: var(--k7-ink);
+  border: var(--ui-border-width) solid var(--k7-border-strong);
+  border-radius: var(--ui-radius);
+  box-shadow: 0 8px 22px rgba(30, 24, 20, 0.2);
+  animation: fip-peek-in 0.14s ease-out;
+}
+
+@keyframes fip-peek-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+#tab-fip .fip-peek-cover {
+  width: 52px;
+  height: 52px;
+  border-radius: 7px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--k7-border-strong);
+  background-color: var(--k7-surface);
+  transition: opacity 0.15s ease;
+}
+
+#tab-fip .fip-peek-cover.is-loading {
+  opacity: 0.45;
+  animation: fip-peek-pulse 0.9s ease-in-out infinite;
+}
+
+@keyframes fip-peek-pulse {
+  0%, 100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.65;
+  }
+}
+
+#tab-fip .fip-peek-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+#tab-fip .fip-peek-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.67rem;
+}
+
+#tab-fip .fip-peek-station-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  color: var(--k7-berry);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#tab-fip .fip-peek-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--k7-berry);
+  flex-shrink: 0;
+}
+
+#tab-fip .fip-peek-cta {
+  font-size: 0.64rem;
+  color: var(--k7-ink-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#tab-fip .fip-peek-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--k7-ink);
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+#tab-fip .fip-peek-artist {
+  font-size: 0.72rem;
+  color: var(--k7-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @keyframes fip-led-pulse {
@@ -799,6 +936,34 @@ body.standalone-window .app-container {
   border-style: solid;
 }
 
+.fip-lyrics-controls-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 18px;
+  row-gap: 6px;
+}
+
+.fip-switch-item.form-check.form-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 0;
+  margin-bottom: 0;
+  min-height: auto;
+}
+
+.fip-switch-item.form-check.form-switch .form-check-input {
+  float: none;
+  margin: 0;
+  cursor: pointer;
+}
+
+.fip-switch-item.form-check.form-switch .form-check-label {
+  cursor: pointer;
+  white-space: nowrap;
+}
+
 .fip-lyrics-box {
   max-height: 280px;
   overflow-y: auto;
@@ -874,34 +1039,59 @@ body.standalone-window .app-container {
 }
 
 /* ============================================================
-   Unified GUI Theme Overrides & Bootstrap Adaptation
+   FIP Live-Only GUI Theme Overrides
+   Strictly scoped to #tab-fip and popped-out lyrics.html
    ============================================================ */
 
-body.bg-light,
-.main-view {
-  background-color: var(--ui-bg) !important;
-  color: var(--ui-text);
+#tab-fip {
+  position: relative;
   font-family: var(--ui-font);
 }
 
-.app-header,
-#nav-tabs {
-  background-color: var(--ui-surface) !important;
-  border-bottom: var(--ui-border-width) solid var(--ui-border) !important;
-  color: var(--ui-text);
-  font-family: var(--ui-font);
+#tab-fip .fip-card {
+  border-width: var(--ui-border-width);
+  border-radius: var(--ui-radius);
 }
 
-.app-container .card,
-#tab-fip.lyrics-popout-wrap .card {
+html[data-ui-customized="true"] #tab-fip .fip-card {
   background-color: var(--ui-surface) !important;
   border: var(--ui-border-width) solid var(--ui-border) !important;
   border-radius: var(--ui-radius) !important;
   color: var(--ui-text);
 }
 
-.app-container .card-header,
-#tab-fip.lyrics-popout-wrap .card-header {
+html[data-ui-customized="true"] #tab-fip .fip-station-peek {
+  background-color: var(--ui-surface) !important;
+  color: var(--ui-text) !important;
+  border: var(--ui-border-width) solid var(--ui-border-strong) !important;
+  border-radius: var(--ui-radius) !important;
+}
+
+html[data-ui-customized="true"] #tab-fip .fip-peek-title {
+  color: var(--ui-text) !important;
+}
+
+html[data-ui-customized="true"] #tab-fip .fip-peek-artist,
+html[data-ui-customized="true"] #tab-fip .fip-peek-cta,
+html[data-ui-customized="true"] #tab-fip .fip-peek-hint-label {
+  color: var(--ui-text-muted) !important;
+}
+
+html[data-ui-customized="true"] #tab-fip .fip-peek-station-badge {
+  color: var(--ui-accent) !important;
+}
+
+html[data-ui-customized="true"] #tab-fip .fip-peek-dot {
+  background-color: var(--ui-accent) !important;
+}
+
+html[data-ui-customized="true"] #tab-fip .fip-peek-cover {
+  border-color: var(--ui-border-strong) !important;
+  background-color: var(--ui-surface-alt) !important;
+}
+
+html[data-ui-customized="true"] #tab-fip .fip-card-header,
+html[data-ui-customized="true"] #tab-fip .fip-collapsible-header:hover {
   background-color: var(--ui-surface-alt) !important;
   border-bottom: var(--ui-border-width) solid var(--ui-border) !important;
   color: var(--ui-text) !important;
@@ -909,203 +1099,47 @@ body.bg-light,
   border-top-right-radius: max(0px, calc(var(--ui-radius) - var(--ui-border-width)));
 }
 
-.app-container .card .border,
-.modal-content .border {
-  border: min(var(--ui-border-width), 2.5px) solid var(--ui-border) !important;
-  border-radius: max(0px, calc(var(--ui-radius) * 0.7)) !important;
+html[data-ui-customized="true"] #tab-fip .fip-divider.border-bottom {
+  border-bottom: var(--ui-border-width) solid var(--ui-border) !important;
 }
 
-.app-container .card .border-bottom,
-.modal-content .border-bottom {
-  border-bottom: min(var(--ui-border-width), 2px) solid var(--ui-border) !important;
+html[data-ui-customized="true"] #tab-fip .fip-divider.border-top {
+  border-top: var(--ui-border-width) solid var(--ui-border) !important;
 }
 
-.app-container .card .border-top,
-.modal-content .border-top {
-  border-top: min(var(--ui-border-width), 2px) solid var(--ui-border) !important;
-}
-
-.app-container .card.border-primary {
-  border-color: var(--ui-accent) !important;
-}
-
-.app-container .card .bg-light,
-.modal-content .bg-light {
-  background-color: var(--ui-surface-alt) !important;
-  color: var(--ui-text);
-}
-
-.app-container .card .bg-white,
-.modal-content .bg-white {
-  background-color: var(--ui-surface) !important;
-  color: var(--ui-text);
-}
-
-#ai-debug-log-container.bg-dark {
-  background-color: #111827 !important;
-  color: #a3e635 !important;
-}
-
-.app-container .text-dark,
-.modal-content .text-dark {
-  color: var(--ui-text) !important;
-}
-
-.app-container .text-muted,
-.app-container .text-secondary,
-.app-container .form-text,
-.modal-content .text-muted,
-.modal-content .text-secondary,
-#tab-fip.lyrics-popout-wrap .text-muted,
-#tab-fip.lyrics-popout-wrap .text-secondary {
+html[data-ui-customized="true"] #tab-fip .text-muted,
+html[data-ui-customized="true"] #tab-fip .text-secondary {
   color: var(--ui-text-muted) !important;
 }
 
-.app-container .text-primary,
-.modal-content .text-primary {
-  color: var(--ui-accent) !important;
-}
-
-.app-container .nav-pills .nav-link {
-  color: var(--ui-text-muted);
-  border-radius: max(0px, calc(var(--ui-radius) * 0.7));
-}
-
-.app-container .nav-pills .nav-link:hover {
-  background-color: var(--ui-surface-alt);
-  color: var(--ui-text);
-}
-
-.app-container .nav-pills .nav-link.active {
-  background-color: var(--ui-accent) !important;
-  color: var(--ui-accent-contrast) !important;
-}
-
-.app-container .btn-primary,
-.modal-content .btn-primary {
-  background-color: var(--ui-accent) !important;
-  border-color: var(--ui-accent-hover) !important;
-  color: var(--ui-accent-contrast) !important;
-}
-
-.app-container .btn-primary:hover,
-.modal-content .btn-primary:hover {
-  background-color: var(--ui-accent-hover) !important;
-  color: var(--ui-accent-contrast) !important;
-}
-
-.app-container .btn-outline-primary,
-.modal-content .btn-outline-primary {
-  color: var(--ui-accent) !important;
-  border-color: var(--ui-accent) !important;
-  border-width: min(var(--ui-border-width), 2px);
-}
-
-.app-container .btn-outline-primary:hover,
-.modal-content .btn-outline-primary:hover {
-  background-color: var(--ui-accent) !important;
-  color: var(--ui-accent-contrast) !important;
-}
-
-.app-container .btn-outline-secondary,
-.app-container .btn-outline-dark,
-.modal-content .btn-outline-secondary {
-  color: var(--ui-text) !important;
-  border-color: var(--ui-border-strong) !important;
-  border-width: min(var(--ui-border-width), 2px);
-}
-
-.app-container .btn-outline-secondary:hover,
-.app-container .btn-outline-dark:hover,
-.modal-content .btn-outline-secondary:hover {
-  background-color: var(--ui-surface-alt) !important;
-  color: var(--ui-text) !important;
-}
-
-.app-container .btn-link,
-.modal-content .btn-link,
-.app-container a:not(.btn):not(.fip-chip-link):not(.fip-ghost-link) {
-  color: var(--ui-accent);
-}
-
-.app-container .form-control,
-.app-container .form-select,
-.modal-content .form-control,
-.modal-content .form-select,
-#tab-fip.lyrics-popout-wrap .form-control,
-#tab-fip.lyrics-popout-wrap .form-select {
+html[data-ui-customized="true"] #tab-fip .form-control,
+html[data-ui-customized="true"] #tab-fip .form-select {
   background-color: var(--ui-surface) !important;
   color: var(--ui-text) !important;
   border: min(var(--ui-border-width), 2.5px) solid var(--ui-border-strong) !important;
   border-radius: max(0px, calc(var(--ui-radius) * 0.7)) !important;
 }
 
-.app-container .form-control::placeholder,
-.modal-content .form-control::placeholder {
+html[data-ui-customized="true"] #tab-fip .form-control::placeholder {
   color: var(--ui-text-muted) !important;
   opacity: 0.75;
 }
 
-.app-container .form-control:focus,
-.app-container .form-select:focus,
-.modal-content .form-control:focus,
-.modal-content .form-select:focus {
+html[data-ui-customized="true"] #tab-fip .form-control:focus,
+html[data-ui-customized="true"] #tab-fip .form-select:focus {
   border-color: var(--ui-accent) !important;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-accent) 28%, transparent) !important;
 }
 
-.modal-content,
-.dropdown-menu {
-  background-color: var(--ui-surface) !important;
-  color: var(--ui-text) !important;
-  border: var(--ui-border-width) solid var(--ui-border-strong) !important;
-  border-radius: var(--ui-radius) !important;
-  font-family: var(--ui-font);
-}
-
-.modal-header,
-.modal-footer {
-  border-color: var(--ui-border) !important;
-}
-
-.dropdown-item {
-  color: var(--ui-text) !important;
-}
-
-.dropdown-item:hover {
-  background-color: var(--ui-surface-alt) !important;
-}
-
-.list-group-item {
-  background-color: var(--ui-surface) !important;
-  color: var(--ui-text) !important;
-  border-color: var(--ui-border) !important;
-}
-
-.tag-badge {
-  background-color: var(--ui-surface-alt);
-  color: var(--ui-text);
-  border: 1px solid var(--ui-border);
-}
-
-.track-card {
-  border-left: max(3px, var(--ui-border-width)) solid var(--ui-accent) !important;
-}
-
-html[data-ui-dark="true"] .btn-close {
+html[data-ui-dark="true"] #tab-fip .btn-close {
   filter: invert(1) grayscale(100%) brightness(200%);
 }
 
-html[data-ui-dark="true"] .form-select {
+html[data-ui-dark="true"] #tab-fip .form-select {
   color-scheme: dark;
 }
 
-html[data-ui-dark="true"] input[type="date"],
-html[data-ui-dark="true"] input[type="time"] {
-  color-scheme: dark;
-}
-
-/* FIP tab theme adaptation when user picks a theme or custom colors */
+/* FIP tab theme variable mapping when user picks a theme or custom colors */
 html[data-ui-customized="true"] #tab-fip {
   --k7-bg: var(--ui-bg);
   --k7-paper: var(--ui-surface);
@@ -1121,13 +1155,9 @@ html[data-ui-customized="true"] #tab-fip {
   color: var(--ui-text);
 }
 
-html[data-ui-customized="true"] .main-view:has(#tab-fip.active) {
+html[data-ui-customized="true"] .main-view:has(#tab-fip.active),
+html[data-ui-customized="true"] body.lyrics-popout-body {
   background-color: var(--ui-bg) !important;
-}
-
-html[data-ui-customized="true"] #tab-fip .fip-card-header,
-html[data-ui-customized="true"] #tab-fip .fip-collapsible-header:hover {
-  background-color: var(--ui-surface-alt) !important;
 }
 
 html[data-ui-customized="true"] #tab-fip .fip-track-artist,
@@ -1193,98 +1223,100 @@ html[data-ui-customized="true"] #tab-fip .fip-cassette-stripe {
 }
 
 /* ============================================================
-   Theme Signature Flourishes
+   Theme Signature Flourishes (FIP Live only)
    ============================================================ */
 
-html[data-ui-theme="neobrutalist"] .app-container .card-header,
-html[data-ui-theme="neobrutalist"] .app-container .nav-link,
-html[data-ui-theme="neobrutalist"] .app-container .btn {
+html[data-ui-theme="neobrutalist"] #tab-fip .fip-card-header,
+html[data-ui-theme="neobrutalist"] #tab-fip .fip-station-btn,
+html[data-ui-theme="neobrutalist"] #tab-fip .fip-deck-key,
+html[data-ui-theme="neobrutalist"] #tab-fip .btn {
   text-transform: uppercase;
   letter-spacing: 0.03em;
   font-weight: 700;
 }
 
-html[data-ui-theme="neobrutalist"] .app-container .card {
+html[data-ui-theme="neobrutalist"] #tab-fip .fip-card {
   box-shadow: 4px 4px 0 var(--ui-border-strong) !important;
 }
 
-html[data-ui-theme="synthwave"] .app-container .card {
+html[data-ui-theme="synthwave"] #tab-fip .fip-card {
   box-shadow: 0 0 12px color-mix(in srgb, var(--ui-border) 38%, transparent),
               inset 0 0 0 1px color-mix(in srgb, var(--ui-border-strong) 22%, transparent) !important;
 }
 
-html[data-ui-theme="synthwave"] .app-container .nav-pills .nav-link.active,
-html[data-ui-theme="synthwave"] .app-container .btn-primary {
+html[data-ui-theme="synthwave"] #tab-fip .fip-station-btn.active,
+html[data-ui-theme="synthwave"] #tab-fip .fip-btn-primary {
   box-shadow: 0 0 12px color-mix(in srgb, var(--ui-accent) 55%, transparent);
 }
 
-html[data-ui-theme="terminal"] .app-container h1,
-html[data-ui-theme="terminal"] .app-container h2,
-html[data-ui-theme="terminal"] .app-container h3,
-html[data-ui-theme="terminal"] .app-container .nav-link.active {
+html[data-ui-theme="terminal"] #tab-fip h1,
+html[data-ui-theme="terminal"] #tab-fip h2,
+html[data-ui-theme="terminal"] #tab-fip h3,
+html[data-ui-theme="terminal"] #tab-fip .fip-track-title,
+html[data-ui-theme="terminal"] #tab-fip .fip-section-title,
+html[data-ui-theme="terminal"] #tab-fip .fip-station-btn.active {
   text-shadow: 0 0 8px rgba(74, 222, 128, 0.55);
 }
 
-html[data-ui-theme="terminal"] .app-container .card {
+html[data-ui-theme="terminal"] #tab-fip .fip-card {
   box-shadow: 0 0 10px rgba(34, 197, 94, 0.16) !important;
 }
 
-html[data-ui-theme="bauhaus"] .app-container .card {
+html[data-ui-theme="bauhaus"] #tab-fip .fip-card {
   box-shadow: 3px 3px 0 rgba(20, 20, 20, 0.18) !important;
-  position: relative;
 }
 
-html[data-ui-theme="bauhaus"] .app-container .tab-pane > .card:nth-child(odd) {
+html[data-ui-theme="bauhaus"] #tab-fip > .fip-card:nth-child(odd) {
   border-top: max(5px, var(--ui-border-width)) solid #d62828 !important;
 }
 
-html[data-ui-theme="bauhaus"] .app-container .tab-pane > .card:nth-child(even) {
+html[data-ui-theme="bauhaus"] #tab-fip > .fip-card:nth-child(even) {
   border-top: max(5px, var(--ui-border-width)) solid #1d4ed8 !important;
 }
 
 /* ============================================================
-   Synth Filter, Warp & Crazy FX
+   Synth Filter, Warp & Crazy FX (FIP Live & Lyrics pop-out only)
    Never apply filter to body/.app-container so modals stay fixed!
    ============================================================ */
 
-.app-header,
-#nav-tabs,
-.main-view {
+.main-view:has(#tab-fip.active),
+body.lyrics-popout-body {
   filter: hue-rotate(var(--synth-hue, 0deg)) saturate(var(--synth-sat, 100%)) invert(var(--synth-invert, 0));
 }
 
-/* WARP knob: playful alternating tilts */
-html[data-synth-warped="true"] .main-view .card {
+/* WARP fader: playful alternating tilts */
+html[data-synth-warped="true"] #tab-fip .fip-card {
   transition: transform 0.22s ease, box-shadow 0.2s ease;
 }
 
-html[data-synth-warped="true"] .main-view .tab-pane > .card:nth-child(odd) {
+html[data-synth-warped="true"] #tab-fip > .fip-card:nth-child(odd) {
   transform: rotate(calc(var(--synth-warp, 0) * -0.35deg));
 }
 
-html[data-synth-warped="true"] .main-view .tab-pane > .card:nth-child(even) {
+html[data-synth-warped="true"] #tab-fip > .fip-card:nth-child(even) {
   transform: rotate(calc(var(--synth-warp, 0) * 0.35deg));
 }
 
-html[data-synth-warped="true"] .main-view .card:hover {
+html[data-synth-warped="true"] #tab-fip .fip-card:hover {
   transform: rotate(0deg) scale(1.008);
 }
 
-html[data-synth-warped="true"] .main-view .btn:nth-child(odd) {
+html[data-synth-warped="true"] #tab-fip .btn:nth-child(odd),
+html[data-synth-warped="true"] #tab-fip .fip-station-btn {
   transform: rotate(calc(var(--synth-warp, 0) * 0.22deg));
 }
 
-html[data-synth-warped="true"] .main-view .btn:nth-child(even) {
+html[data-synth-warped="true"] #tab-fip .btn:nth-child(even) {
   transform: rotate(calc(var(--synth-warp, 0) * -0.22deg));
 }
 
-/* FX 1: CRT scanlines + phosphor vignette */
-html[data-fx-crt="true"] body::after {
+/* FX 1: CRT scanlines + phosphor vignette (scoped to #tab-fip) */
+html[data-fx-crt="true"] #tab-fip::after {
   content: "";
-  position: fixed;
-  inset: 0;
+  position: absolute;
+  inset: -12px;
   pointer-events: none;
-  z-index: 9999;
+  z-index: 40;
   background:
     repeating-linear-gradient(
       to bottom,
@@ -1293,10 +1325,10 @@ html[data-fx-crt="true"] body::after {
       rgba(0, 0, 0, 0.14) 3px,
       rgba(0, 0, 0, 0.14) 4px
     ),
-    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.34) 100%);
+    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.28) 100%);
 }
 
-html[data-fx-crt="true"] .main-view {
+html[data-fx-crt="true"] #tab-fip {
   text-shadow: 0 0 2px color-mix(in srgb, var(--ui-text) 25%, transparent);
 }
 
@@ -1310,50 +1342,45 @@ html[data-fx-crt="true"] .main-view {
   100% { transform: scale(1, 1) rotate(0deg); }
 }
 
-html.fx-boing-burst .main-view .card,
-html.fx-boing-burst #nav-tabs .nav-link,
-html.fx-boing-burst .fip-station-btn,
-html.fx-boing-burst .fip-deck-key,
-html.fx-boing-burst .main-view .btn {
+html.fx-boing-burst #tab-fip .fip-card,
+html.fx-boing-burst #tab-fip .fip-station-btn,
+html.fx-boing-burst #tab-fip .fip-deck-key,
+html.fx-boing-burst #tab-fip .btn {
   animation: synth-boing-burst 0.72s cubic-bezier(0.34, 1.65, 0.5, 1) both;
 }
 
-html.fx-boing-burst .main-view .card:nth-child(2n),
-html.fx-boing-burst #nav-tabs .nav-link:nth-child(2n),
-html.fx-boing-burst .fip-station-btn:nth-child(2n) {
+html.fx-boing-burst #tab-fip .fip-card:nth-child(2n),
+html.fx-boing-burst #tab-fip .fip-station-btn:nth-child(2n) {
   animation-delay: 55ms;
 }
 
-html.fx-boing-burst .main-view .card:nth-child(3n),
-html.fx-boing-burst #nav-tabs .nav-link:nth-child(3n),
-html.fx-boing-burst .fip-station-btn:nth-child(3n) {
+html.fx-boing-burst #tab-fip .fip-card:nth-child(3n),
+html.fx-boing-burst #tab-fip .fip-station-btn:nth-child(3n) {
   animation-delay: 110ms;
 }
 
-html[data-fx-boing="true"] .app-container .card,
-html[data-fx-boing="true"] .app-container .btn,
-html[data-fx-boing="true"] .app-container .nav-link,
-html[data-fx-boing="true"] .fip-station-btn,
-html[data-fx-boing="true"] .fip-deck-key {
+html[data-fx-boing="true"] #tab-fip .fip-card,
+html[data-fx-boing="true"] #tab-fip .btn,
+html[data-fx-boing="true"] #tab-fip .fip-station-btn,
+html[data-fx-boing="true"] #tab-fip .fip-deck-key {
   transition: transform 0.38s cubic-bezier(0.34, 1.85, 0.5, 1),
               box-shadow 0.2s ease,
               background-color 0.15s ease !important;
 }
 
-html[data-fx-boing="true"] .app-container .btn:hover,
-html[data-fx-boing="true"] .app-container .nav-link:hover,
-html[data-fx-boing="true"] .fip-station-btn:hover,
-html[data-fx-boing="true"] .fip-deck-key:hover {
+html[data-fx-boing="true"] #tab-fip .btn:hover,
+html[data-fx-boing="true"] #tab-fip .fip-station-btn:hover,
+html[data-fx-boing="true"] #tab-fip .fip-deck-key:hover {
   transform: scale(1.07) rotate(-1.5deg) !important;
 }
 
-html[data-fx-boing="true"] .app-container .btn:active,
-html[data-fx-boing="true"] .fip-station-btn:active,
-html[data-fx-boing="true"] .fip-deck-key:active {
+html[data-fx-boing="true"] #tab-fip .btn:active,
+html[data-fx-boing="true"] #tab-fip .fip-station-btn:active,
+html[data-fx-boing="true"] #tab-fip .fip-deck-key:active {
   transform: scale(0.9, 1.12) !important;
 }
 
-html[data-fx-boing="true"] .main-view .card:hover {
+html[data-fx-boing="true"] #tab-fip .fip-card:hover {
   transform: translateY(-2px) scale(1.01) !important;
 }
 
@@ -1370,18 +1397,18 @@ html[data-fx-boing="true"] .main-view .card:hover {
   100% { border-color: #ff2a85; box-shadow: 0 0 12px rgba(255, 42, 133, 0.35); }
 }
 
-html[data-fx-disco="true"] .app-header,
-html[data-fx-disco="true"] #nav-tabs .nav-link.active,
-html[data-fx-disco="true"] #tab-fip .fip-cassette-stripe {
+html[data-fx-disco="true"] #tab-fip .fip-cassette-stripe,
+html[data-fx-disco="true"] #tab-fip .fip-station-btn.active {
   animation: synth-disco-hue 3.6s linear infinite;
 }
 
-html[data-fx-disco="true"] .main-view .card {
+html[data-fx-disco="true"] #tab-fip .fip-card {
   animation: synth-disco-border 3.6s linear infinite;
 }
 
 /* FX 4: GRID blueprint / synth grid backdrop */
-html[data-fx-grid="true"] .main-view {
+html[data-fx-grid="true"] .main-view:has(#tab-fip.active),
+html[data-fx-grid="true"] body.lyrics-popout-body {
   background-image:
     linear-gradient(to right, color-mix(in srgb, var(--ui-accent) 18%, transparent) 1px, transparent 1px),
     linear-gradient(to bottom, color-mix(in srgb, var(--ui-accent) 18%, transparent) 1px, transparent 1px);
@@ -1389,39 +1416,41 @@ html[data-fx-grid="true"] .main-view {
 }
 
 /* FX 5: 3D POP chunky arcade shadows */
-html[data-fx-pop3d="true"] .main-view .card {
+html[data-fx-pop3d="true"] #tab-fip .fip-card {
   box-shadow: 5px 5px 0 var(--ui-border-strong) !important;
 }
 
-html[data-fx-pop3d="true"] .app-container .btn:not(.btn-link),
-html[data-fx-pop3d="true"] .app-container .nav-link.active {
+html[data-fx-pop3d="true"] #tab-fip .btn:not(.btn-link),
+html[data-fx-pop3d="true"] #tab-fip .fip-station-btn,
+html[data-fx-pop3d="true"] #tab-fip .fip-deck-key {
   box-shadow: 3px 3px 0 var(--ui-border-strong) !important;
 }
 
-html[data-fx-pop3d="true"] .app-container .btn:not(.btn-link):active {
+html[data-fx-pop3d="true"] #tab-fip .btn:not(.btn-link):active,
+html[data-fx-pop3d="true"] #tab-fip .fip-station-btn:active,
+html[data-fx-pop3d="true"] #tab-fip .fip-deck-key:active {
   transform: translate(2px, 2px) !important;
   box-shadow: 1px 1px 0 var(--ui-border-strong) !important;
 }
 
 /* FX 6: NEON electric glow */
-html[data-fx-neon="true"] .main-view .card {
+html[data-fx-neon="true"] #tab-fip .fip-card {
   border-color: #00f5d4 !important;
   box-shadow: 0 0 10px rgba(0, 245, 212, 0.45),
               0 0 22px rgba(255, 42, 133, 0.28),
               inset 0 0 8px rgba(0, 245, 212, 0.12) !important;
 }
 
-html[data-fx-neon="true"] .app-container h1,
-html[data-fx-neon="true"] .app-container h2,
-html[data-fx-neon="true"] .app-container h3,
-html[data-fx-neon="true"] .fip-track-title,
-html[data-fx-neon="true"] .fip-section-title {
+html[data-fx-neon="true"] #tab-fip h1,
+html[data-fx-neon="true"] #tab-fip h2,
+html[data-fx-neon="true"] #tab-fip h3,
+html[data-fx-neon="true"] #tab-fip .fip-track-title,
+html[data-fx-neon="true"] #tab-fip .fip-section-title {
   text-shadow: 0 0 6px rgba(0, 245, 212, 0.75), 0 0 14px rgba(255, 42, 133, 0.55);
 }
 
-html[data-fx-neon="true"] .app-container .nav-link.active,
-html[data-fx-neon="true"] .app-container .btn-primary,
-html[data-fx-neon="true"] .fip-station-btn.active {
+html[data-fx-neon="true"] #tab-fip .fip-btn-primary,
+html[data-fx-neon="true"] #tab-fip .fip-station-btn.active {
   box-shadow: 0 0 12px rgba(0, 245, 212, 0.65), 0 0 20px rgba(255, 42, 133, 0.35) !important;
 }
 
@@ -1441,19 +1470,19 @@ html[data-fx-neon="true"] .fip-station-btn.active {
   100% { transform: translate(0, 0) skewX(0deg); }
 }
 
-html[data-fx-glitch="true"] .app-container h1,
-html[data-fx-glitch="true"] .app-container h2,
-html[data-fx-glitch="true"] .app-container h3,
-html[data-fx-glitch="true"] .app-container .nav-link.active,
-html[data-fx-glitch="true"] .fip-track-title {
+html[data-fx-glitch="true"] #tab-fip h1,
+html[data-fx-glitch="true"] #tab-fip h2,
+html[data-fx-glitch="true"] #tab-fip h3,
+html[data-fx-glitch="true"] #tab-fip .fip-track-title,
+html[data-fx-glitch="true"] #tab-fip .fip-section-title {
   animation: synth-glitch-text 2.2s infinite;
 }
 
-html[data-fx-glitch="true"] .main-view .card {
+html[data-fx-glitch="true"] #tab-fip .fip-card {
   box-shadow: -2px 0 0 rgba(255, 42, 133, 0.55), 2px 0 0 rgba(0, 245, 212, 0.55) !important;
 }
 
-html.fx-glitch-burst .main-view .card {
+html.fx-glitch-burst #tab-fip .fip-card {
   animation: synth-glitch-jolt 0.42s steps(2, end) both;
 }
 
@@ -1463,7 +1492,8 @@ html.fx-glitch-burst .main-view .card {
   100% { background-position: 0 120px, 14px 160px; }
 }
 
-html[data-fx-matrix="true"] .main-view {
+html[data-fx-matrix="true"] .main-view:has(#tab-fip.active),
+html[data-fx-matrix="true"] body.lyrics-popout-body {
   background-image:
     repeating-linear-gradient(
       90deg,
@@ -1478,7 +1508,7 @@ html[data-fx-matrix="true"] .main-view {
   animation: synth-matrix-rain 4.2s linear infinite;
 }
 
-html[data-fx-matrix="true"] .main-view .card {
+html[data-fx-matrix="true"] #tab-fip .fip-card {
   border-color: rgba(34, 197, 94, 0.65) !important;
 }
 
@@ -1488,11 +1518,11 @@ html[data-fx-matrix="true"] .main-view .card {
   50% { transform: translateY(3px) rotate(0.4deg); }
 }
 
-html[data-fx-wave="true"] .main-view .tab-pane > .card {
+html[data-fx-wave="true"] #tab-fip > .fip-card {
   animation: synth-wave-float 2.8s ease-in-out infinite;
 }
 
-html[data-fx-wave="true"] .main-view .tab-pane > .card:nth-child(even) {
+html[data-fx-wave="true"] #tab-fip > .fip-card:nth-child(even) {
   animation-delay: -1.4s;
 }
 
@@ -1505,7 +1535,7 @@ html[data-fx-wave="true"] .main-view .tab-pane > .card:nth-child(even) {
 
 #gui-tuner-panel.gui-tuner-rack {
   flex-shrink: 0;
-  max-height: 295px;
+  max-height: 330px;
   overflow-y: auto;
   background: linear-gradient(180deg, #1b212d 0%, #11151d 100%);
   color: #e2e8f0;
@@ -1685,6 +1715,24 @@ html[data-fx-wave="true"] .main-view .tab-pane > .card:nth-child(even) {
   box-shadow: 0 0 8px rgba(0, 245, 212, 0.35);
 }
 
+.tuner-preset-btn.tuner-preset-custom {
+  border-style: dashed;
+  border-color: #64748b;
+}
+
+.tuner-preset-btn.tuner-preset-custom.is-active {
+  border-style: solid;
+  border-color: #00f5d4;
+  background-color: #163038;
+  color: #ffffff;
+  box-shadow: 0 0 8px rgba(0, 245, 212, 0.35);
+}
+
+.tuner-preset-btn.tuner-preset-custom:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .tuner-swatches {
   display: inline-flex;
   align-items: center;
@@ -1703,6 +1751,130 @@ html[data-fx-wave="true"] .main-view .tab-pane > .card:nth-child(even) {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.tuner-row-favorites {
+  align-items: flex-start;
+}
+
+.tuner-favorites-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tuner-favorites-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tuner-fav-empty {
+  font-size: 0.64rem;
+  color: #64748b;
+  font-style: italic;
+}
+
+.tuner-fav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px 2px 7px;
+  border-radius: 6px;
+  border: 1px solid #3c4a63;
+  background-color: #1c2433;
+  color: #e2e8f0;
+  font-size: 0.67rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.tuner-fav-pill:hover {
+  border-color: #94a3b8;
+  background-color: #283347;
+}
+
+.tuner-fav-pill.is-active {
+  border-color: #facc15;
+  background-color: rgba(250, 204, 21, 0.16);
+  color: #ffffff;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.3);
+}
+
+.tuner-fav-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  margin-left: 1px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+
+.tuner-fav-delete:hover {
+  color: #f87171;
+  background-color: rgba(248, 113, 113, 0.16);
+}
+
+.tuner-fav-save-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.tuner-fav-input {
+  width: 112px;
+  padding: 2px 6px;
+  font-size: 0.67rem;
+  border-radius: 5px;
+  background-color: #1e2636;
+  border: 1px solid #3c4a63;
+  color: #f1f5f9;
+  outline: none;
+}
+
+.tuner-fav-input:focus {
+  border-color: #facc15;
+}
+
+.tuner-fav-save-btn {
+  appearance: none;
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  color: #111827;
+  border: 1px solid #fbbf24;
+  font-size: 0.67rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 0.14s ease, transform 0.08s ease;
+}
+
+.tuner-fav-save-btn:hover {
+  filter: brightness(1.08);
+}
+
+.tuner-fav-save-btn:active {
+  transform: translateY(1px);
 }
 
 .tuner-color-chip {
@@ -1964,8 +2136,8 @@ html[data-fx-wave="true"] .main-view .tab-pane > .card:nth-child(even) {
 .header-brand-divider {
   width: 1px;
   height: 18px;
-  background-color: var(--ui-border-strong);
-  opacity: 0.65;
+  background-color: #cbd5e1;
+  opacity: 0.85;
   margin: 0 2px;
   flex-shrink: 0;
 }
@@ -1981,9 +2153,9 @@ html[data-fx-wave="true"] .main-view .tab-pane > .card:nth-child(even) {
   line-height: 1.2;
   white-space: nowrap;
   flex-shrink: 0;
-  background-color: var(--ui-surface-alt);
-  color: var(--ui-text);
-  border: 1.5px solid var(--ui-accent);
+  background-color: #f8fafc;
+  color: #1e293b;
+  border: 1.5px solid #4f46e5;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
   cursor: pointer;
   transition: transform 0.12s ease, box-shadow 0.15s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
@@ -1991,7 +2163,7 @@ html[data-fx-wave="true"] .main-view .tab-pane > .card:nth-child(even) {
 
 .gui-style-trigger-btn:hover {
   transform: translateY(-1px);
-  box-shadow: 0 3px 8px color-mix(in srgb, var(--ui-accent) 30%, transparent);
+  box-shadow: 0 3px 8px rgba(79, 70, 229, 0.28);
 }
 
 .gui-style-trigger-btn:active {

@@ -8,8 +8,16 @@ let popLines = [];
 let popTrackStartTs = 0;
 let popOffsetSec = 0;
 let popAutoScroll = true;
-let popTranslateEnabled = false;
+let popTranslateToFr = false;
+let popTranslateFrToEn = false;
+let popPinnedTranslateEnabled = false;
 let popCurrentState = null;
+
+function isPopTranslationEnabled(state) {
+  if (isPinnedMode) return popPinnedTranslateEnabled;
+  if (!state) return false;
+  return state.targetLang === "en" ? popTranslateFrToEn : popTranslateToFr;
+}
 let popActiveIdx = -1;
 let popSyncInterval = null;
 let popPinnedCopyCount = 0;
@@ -116,10 +124,12 @@ function renderFrozenPinnedState(snap) {
   if (badgeEl) badgeEl.textContent = snap.modeLabel || "Saved snapshot";
 
   const translations = Array.isArray(snap.translations) ? snap.translations : [];
-  const hasTranslations = Boolean(snap.isEnglish && translations.length > 0);
+  const hasTranslations = Boolean((snap.canTranslate || snap.isEnglish) && translations.length > 0);
+  const translateLabel = document.getElementById("pop-lyrics-translate-label");
   if (translateWrap) translateWrap.classList.toggle("d-none", !hasTranslations);
+  if (translateLabel && snap.translateLabel) translateLabel.textContent = snap.translateLabel;
 
-  const showBilingual = hasTranslations && popTranslateEnabled;
+  const showBilingual = hasTranslations && popPinnedTranslateEnabled;
   bodyEl.innerHTML = "";
   const plainLines = snap.plainText.split(/\r?\n/);
   plainLines.forEach((line, idx) => {
@@ -159,11 +169,16 @@ function renderPopLyricsState(state) {
   if (badgeEl) badgeEl.textContent = state.modeLabel || "";
   popTrackStartTs = Number(state.trackStartTs) || 0;
 
-  const isEnglish = Boolean(state.isEnglish);
-  if (translateWrap) translateWrap.classList.toggle("d-none", !isEnglish);
+  const canTranslate = Boolean(state.canTranslate || state.isEnglish);
+  const translateLabel = document.getElementById("pop-lyrics-translate-label");
+  const translateToggle = document.getElementById("pop-lyrics-translate-toggle");
+  const transEnabled = isPopTranslationEnabled(state);
+  if (translateWrap) translateWrap.classList.toggle("d-none", !canTranslate);
+  if (translateLabel && state.translateLabel) translateLabel.textContent = state.translateLabel;
+  if (translateToggle) translateToggle.checked = transEnabled;
 
   const translations = Array.isArray(state.translations) ? state.translations : [];
-  const showBilingual = isEnglish && popTranslateEnabled && translations.length > 0;
+  const showBilingual = canTranslate && transEnabled && translations.length > 0;
 
   bodyEl.innerHTML = "";
   const syncedLines = Array.isArray(state.syncedLines) ? state.syncedLines : [];
@@ -206,9 +221,13 @@ async function openPinnedCopyFromPopout(pinBtn) {
     artist: state.artist || "",
     modeLabel: state.modeLabel || "",
     plainText,
+    lang: state.lang || "unknown",
+    canTranslate: Boolean(state.canTranslate || state.isEnglish),
+    targetLang: state.targetLang || "",
+    translateLabel: state.translateLabel || "",
     isEnglish: Boolean(state.isEnglish),
     translations: Array.isArray(state.translations) ? state.translations.slice() : [],
-    translateEnabled: Boolean(popTranslateEnabled)
+    translateEnabled: isPopTranslationEnabled(state)
   };
 
   const res = await chrome.storage.local.get({ fipPinnedLyricsSnapshots: {} });
@@ -280,12 +299,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       : {};
     const snap = snaps[pinnedSnapId] || null;
     popCurrentState = snap;
-    popTranslateEnabled = Boolean(snap && snap.translateEnabled);
+    popPinnedTranslateEnabled = Boolean(snap && snap.translateEnabled);
 
     if (translateToggle) {
-      translateToggle.checked = popTranslateEnabled;
+      translateToggle.checked = popPinnedTranslateEnabled;
       translateToggle.addEventListener("change", (e) => {
-        popTranslateEnabled = e.target.checked;
+        popPinnedTranslateEnabled = e.target.checked;
         renderFrozenPinnedState(popCurrentState);
       });
     }
@@ -309,11 +328,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     fipLyricsOffsetSec: 0,
     fipLyricsAutoScroll: true,
     fipLyricsTranslateEnToFr: false,
+    fipLyricsTranslateFrToEn: false,
     fipIsStopped: false
   });
   popOffsetSec = Number(res.fipLyricsOffsetSec) || 0;
   popAutoScroll = res.fipLyricsAutoScroll !== false;
-  popTranslateEnabled = Boolean(res.fipLyricsTranslateEnToFr);
+  popTranslateToFr = Boolean(res.fipLyricsTranslateEnToFr);
+  popTranslateFrToEn = Boolean(res.fipLyricsTranslateFrToEn);
   const initialStopped = Boolean(res.fipIsStopped);
 
   if (pinBtn) {
@@ -330,10 +351,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
   if (translateToggle) {
-    translateToggle.checked = popTranslateEnabled;
     translateToggle.addEventListener("change", (e) => {
-      popTranslateEnabled = e.target.checked;
-      chrome.storage.local.set({ fipLyricsTranslateEnToFr: popTranslateEnabled });
+      const checked = Boolean(e.target.checked);
+      if (popCurrentState && popCurrentState.targetLang === "en") {
+        popTranslateFrToEn = checked;
+        chrome.storage.local.set({ fipLyricsTranslateFrToEn: checked });
+      } else {
+        popTranslateToFr = checked;
+        chrome.storage.local.set({ fipLyricsTranslateEnToFr: checked });
+      }
     });
   }
 
@@ -380,8 +406,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (autoScrollToggle) autoScrollToggle.checked = popAutoScroll;
     }
     if (changes.fipLyricsTranslateEnToFr) {
-      popTranslateEnabled = Boolean(changes.fipLyricsTranslateEnToFr.newValue);
-      if (translateToggle) translateToggle.checked = popTranslateEnabled;
+      popTranslateToFr = Boolean(changes.fipLyricsTranslateEnToFr.newValue);
+      renderPopLyricsState(popCurrentState);
+    }
+    if (changes.fipLyricsTranslateFrToEn) {
+      popTranslateFrToEn = Boolean(changes.fipLyricsTranslateFrToEn.newValue);
       renderPopLyricsState(popCurrentState);
     }
     if (changes.fipIsStopped) {
